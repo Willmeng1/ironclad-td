@@ -1,0 +1,224 @@
+/* Mobile UI uses the safe content rectangle, not the full screen behind the notch. */
+body.mobile-layout[data-device] {
+  display: block;
+  padding: 0;
+  --mobile-edge: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --mobile-top: max(8px, env(safe-area-inset-top));
+  --mobile-bottom: max(8px, env(safe-area-inset-bottom));
+  --ui-xs: 10px;
+  --ui-sm: clamp(10px, 2.6dvh, 12px);
+  --ui-md: clamp(11px, 2.9dvh, 13px);
+  --ui-lg: clamp(14px, 3.6dvh, 17px);
+  --ui-xl: clamp(18px, 4.7dvh, 23px);
+  --ui-title: clamp(28px, 8dvh, 42px);
+  --ui-gap: 6px;
+  --ui-pad: clamp(8px, 2.3dvh, 12px);
+  --ui-control-h: clamp(30px, 8dvh, 36px);
+  --ui-sidebar-w: clamp(126px, 17vw, 160px);
+  --ui-hud-h: 48px;
+  --ui-panel-w: 100%;
+  --ui-panel-h: 100%;
+}
+body.mobile-layout[data-device] #app {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+body.mobile-layout[data-device] #app::before { display: none; }
+body.mobile-layout[data-device] #app .screen {
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+}
+body.mobile-layout[data-device] #app #game {
+  box-sizing: border-box;
+  padding: var(--mobile-top) var(--mobile-edge) var(--mobile-bottom);
+}
+body.mobile-layout[data-device] #app .modal,
+body.mobile-layout[data-device] #app .result-modal {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  height: auto;
+  padding: calc(var(--mobile-top) + 6px) calc(var(--mobile-edge) + 8px) calc(var(--mobile-bottom) + 6px);
+  place-items: center;
+  overflow: hidden;
+}
+/* Override older ID-specific vw widths so padding cannot push panels offscreen. */
+body.mobile-layout[data-device] #app .modal > :is(.panel, .code-note-card),
+body.mobile-layout[data-device] #app .result-card {
+  box-sizing: border-box;
+  width: min(100%, 860px) !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: var(--ui-pad);
+  overflow: auto;
+  overscroll-behavior: contain;
+  justify-self: center;
+  align-self: center;
+}
+body.mobile-layout[data-device] #app :is(#levelModal, #inventoryModal, #mobIndexModal) > .panel {
+  height: 100%;
+}
+body.mobile-layout[data-device] #app :is(#settingsModal, #exchangeModal, #codeModal, #authModal, #modeModal) > .panel {
+  width: min(100%, 560px) !important;
+}
+body.mobile-layout[data-device] #app .panel-head {
+  top: calc(-1 * var(--ui-pad));
+  margin: 0 0 8px;
+  padding: 6px 0;
+  gap: 8px;
+}
+body.mobile-layout[data-device] #app .panel-head > div { min-width: 0; }
+body.mobile-layout[data-device] #app .panel-head h2 { margin: 0; font-size: var(--ui-xl); }
+body.mobile-layout[data-device] #app .close-button { flex: none; }
+body.mobile-layout[data-device] #app button { white-space: normal; min-width: 0; }
+body.mobile-layout[data-device] #app [hidden] { display: none !important; }
+
+/* Art fills the display; only interactive controls respect the safe edges. */
+body.mobile-layout[data-device] #app #home .home-menu {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  transform: translate(-50%, -50%);
+  width: min(44%, 460px);
+  padding: 14px 20px;
+  border-radius: 16px;
+}
+body.mobile-layout[data-device] #app #home .home-menu h1 { margin: 10px 0 16px; font-size: var(--ui-title); text-shadow: 0 4px #654408; }
+body.mobile-layout[data-device] #app #home .play-button { min-height: 36px; width: 55%; font-size: var(--ui-lg); }
+body.mobile-layout[data-device] #app #home .side-button {
+  left: var(--mobile-edge);
+  bottom: auto;
+  width: min(18%, 160px);
+  min-height: 34px;
+  padding: 5px;
+  font-size: var(--ui-sm);
+  text-align: left;
+  transform: none;
+}
+body.mobile-layout[data-device] #app #home .side-button::before { width: auto; margin-right: 4px; }
+body.mobile-layout[data-device] #app #home #openInventory { top: calc(43% - 77px); }
+body.mobile-layout[data-device] #app #home #openDailyRewards { top: calc(43% - 37px); }
+body.mobile-layout[data-device] #app #home #openExchange { top: calc(43% + 3px); }
+body.mobile-layout[data-device] #app #home #openMobIndex { top: calc(43% + 43px); }
+body.mobile-layout[data-device] #app #home .settings-button {
+  --settings-inset: 32px;
+  top: 32px;
+  right: var(--settings-inset);
+  width: 44px;
+  height: 44px;
+  font-size: 23px;
+}
+body.mobile-layout[data-device] #app #home .home-status {
+  left: 50%; right: auto; bottom: var(--mobile-bottom);
+  transform: translateX(-50%);
+  width: min(calc(100% - var(--mobile-edge) * 2), 640px);
+  gap: 5px;
+}
+body.mobile-layout[data-device] #app #home .home-status > span,
+body.mobile-layout[data-device] #app #home .xp-wrap { min-height: 30px; padding: 5px 8px; font-size: var(--ui-sm); }
+body.mobile-layout[data-device] #app #home .xp-wrap { min-width: 70px; }
+
+body.mobile-layout[data-device] #app #dailyRewardsModal .daily-rewards-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+body.mobile-layout[data-device] #app #dailyRewardsModal .daily-reward { min-width: 0; min-height: 90px; padding: 6px; gap: 6px; }
+body.mobile-layout[data-device] #app #dailyRewardsModal .daily-reward > b { font-size: var(--ui-md); overflow-wrap: anywhere; }
+body.mobile-layout[data-device] #app #dailyRewardsModal .daily-claim { width: min(60%, 280px); margin: 8px auto 0; }
+body.mobile-layout[data-device] #app #modeModal .mode-option { min-height: 80px; padding: 12px 38px 12px 12px; }
+body.mobile-layout[data-device] #app #modeModal .mode-option > b { font-size: var(--ui-lg); }
+body.mobile-layout[data-device] #app #modeModal .mode-option > span { font-size: var(--ui-sm); white-space: normal; }
+body.mobile-layout[data-device] #app :is(.tower-grid, .level-list) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body.mobile-layout[data-device] #app .level-card { min-height: 100px; padding: 8px; }
+body.mobile-layout[data-device] #app .tower-card-head { min-height: 52px; }
+body.mobile-layout[data-device] #app .tower-card-art { width: 56px; height: 56px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+body.mobile-layout[data-device] #app #inventoryModal .tower-card {
+  min-width: 0;
+  padding: 6px;
+  gap: 4px;
+  font-size: 10px;
+}
+body.mobile-layout[data-device] #app #inventoryModal .tower-card-head {
+  grid-template-columns: minmax(0, 1fr) 40px;
+  column-gap: 4px;
+  min-height: 44px;
+}
+body.mobile-layout[data-device] #app #inventoryModal .tower-card-head h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+body.mobile-layout[data-device] #app #inventoryModal .tower-card-art { width: 40px; height: 40px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-meta { gap: 2px; }
+body.mobile-layout[data-device] #app #inventoryModal :is(.chip, .tower-meta span) { padding: 2px 4px; font-size: 9px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-stats { gap: 3px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-stats > span { padding: 4px; font-size: 9px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-stats b { font-size: 11px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-effects { padding: 5px; gap: 4px; font-size: 9px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-effects b { font-size: 10px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-description { padding: 4px; font-size: 10px; line-height: 1.3; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-actions { gap: 4px; }
+body.mobile-layout[data-device] #app #inventoryModal .tower-actions button { min-height: 30px; padding: 4px; font-size: 10px; line-height: 1.2; }
+body.mobile-layout[data-device] #app .loadout-slot { min-height: 48px; grid-template-rows: 30px auto; }
+body.mobile-layout[data-device] #app .loadout-slot img { width: 34px; height: 30px; }
+body.mobile-layout[data-device] #app #mobIndexModal .mob-index-actions { margin: 6px 0 0; padding: 6px 0; }
+body.mobile-layout[data-device] #app #mobIndexModal .mob-index-list { flex: 1; }
+body.mobile-layout[data-device] #app #mobIndexModal .mob-index-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+body.mobile-layout[data-device] #app #mobIndexModal .mob-card { min-width: 0; }
+body.mobile-layout[data-device] #app #mobIndexModal .index-collect { padding-inline: 3px; font-size: var(--ui-xs); }
+body.mobile-layout[data-device] #app #mobIndexModal .mob-index-section > h3 { font-size: var(--ui-lg); }
+
+/* Keep the entire HUD visible; the tower inspector scrolls independently. */
+body.mobile-layout[data-device] #app #game .gamebar { height: auto; min-height: 44px; flex-wrap: wrap; justify-content: center; overflow: visible; gap: 4px; padding: 4px; }
+body.mobile-layout[data-device] #app #game .gamebar > div:nth-of-type(1) { flex: 0 1 64px; }
+body.mobile-layout[data-device] #app #game .gamebar h2 { font-size: 13px; }
+body.mobile-layout[data-device] #app #game .gamebar .stats { flex: 1 1 210px; justify-content: center; flex-wrap: wrap; gap: 3px; }
+body.mobile-layout[data-device] #app #game .gamebar .stats > span { min-height: 28px; padding: 5px; font-size: 10px; }
+body.mobile-layout[data-device] #app #game .gamebar button { min-height: 30px; padding: 5px 7px; font-size: 11px; white-space: nowrap; }
+body.mobile-layout[data-device] #app #game .gamebar #leaveMatch { margin-right: 0; }
+body.mobile-layout[data-device] #app #game .game-tools { padding: 5px; overflow-y: auto; overscroll-behavior: contain; }
+body.mobile-layout[data-device] #app #game .game-tools h3 { margin: 0 0 5px; font-size: 14px; }
+body.mobile-layout[data-device] #app #game .battle-card { grid-template-columns: 32px minmax(0, 1fr); min-height: 40px; padding: 3px; }
+body.mobile-layout[data-device] #app #game .battle-card-art { width: 32px; height: 32px; }
+body.mobile-layout[data-device] #app #game .selected-info { padding: 6px; }
+body.mobile-layout[data-device] #app #game .selected-title { font-size: 14px; }
+body.mobile-layout[data-device] #app #game .selection-note { margin-top: 5px; padding: 5px; font-size: 10px; }
+body.mobile-layout[data-device] #app #game .game-tools > button { min-height: 30px; margin-top: 5px; }
+body.mobile-layout[data-device] #app .result-card h2 { font-size: var(--ui-xl); }
+body.mobile-layout[data-device] #app .result-rewards { gap: 6px; flex-wrap: wrap; }
+body.mobile-layout[data-device] #app .result-rewards span { padding: 8px; }
+
+@media (max-height: 340px) and (orientation: landscape) {
+  body.mobile-layout[data-device] #app #home .home-menu { top: 37%; padding: 10px 16px; }
+  body.mobile-layout[data-device] #app #home .home-menu h1 { margin: 6px 0 10px; }
+}
+
+/* Keep sell and upgrade accessible while only the compact inspector scrolls. */
+body.mobile-layout[data-device="phone"] #app #game .game-tools { display:flex; flex-direction:column; overflow:hidden; gap:4px }
+body.mobile-layout[data-device="phone"] #app #game .game-tools .toolScroll { display:block; flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:1px; scrollbar-width:thin }
+body.mobile-layout[data-device="phone"] #app #game .game-tools > button { margin:0; min-height:34px; flex:none; box-shadow:none }
+body.mobile-layout[data-device="phone"] #app #game .game-tools #upgradeTower:not(:disabled) { border-color:#ffcb65; color:#ffd784; background:#46321d }
+body.mobile-layout[data-device="phone"] #app #game .game-tools #sellTower:not(:disabled) { border-color:#b27062; color:#ffc2ae }
+body.mobile-layout[data-device="phone"] #app #levelModal .stageScene { min-height:70px; padding:5px }
+body.mobile-layout[data-device="phone"] #app #levelModal .level-card { padding:7px }
+body.mobile-layout[data-device="phone"] #app #levelModal .level-card h3 { margin:6px 0 0; font-size:14px }
+body.mobile-layout[data-device="phone"] #app #levelModal .level-card p { font-size:10px }
+body.mobile-layout[data-device="phone"] #app #levelModal .level-card .intel-tag { letter-spacing:0; font-size:10px }
+body.mobile-layout[data-device="phone"] #app #levelModal .level-action { min-height:32px; padding:4px; font-size:12px }
+body.mobile-layout[data-device="phone"] #app #missionBoard { grid-template-columns:repeat(2,minmax(0,1fr)) }
+body.mobile-layout[data-device="phone"] #app #missionBoard article { gap:6px; padding:7px }
+body.mobile-layout[data-device="phone"] #app #missionBoard button { padding:5px; font-size:10px }
+body.mobile-layout[data-device="phone"] #app #settingsModal .settings-row { gap:10px }
