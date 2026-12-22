@@ -6,14 +6,24 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "review:create": "node scripts/review-account.mjs",
+    "ios:build": "node scripts/build-ios-web.mjs",
+    "ios:sync": "npm run ios:build && cap sync ios",
+    "ios:open": "cap open ios",
+    "release:bundle": "node scripts/release.mjs bundle",
+    "release:check": "node scripts/release.mjs",
+    "balance": "node scripts/balance.mjs 1 15 6 --campaign"
   },
   "dependencies": {
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "express": "^4.19.2",
     "pg": "^8.23.1",
     "socket.io": "^4.7.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "socket.io-client": "^4.8.4"
   }
 }

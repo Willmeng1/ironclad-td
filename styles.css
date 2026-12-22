@@ -2722,3 +2722,250 @@ body[data-device] #app #mobIndexModal .mob-resistances {
   font-size: var(--ui-xs);
   line-height: 1.3;
 }
+
+#exitMatch { margin: auto; width: min(420px, 92vw); padding: 20px; color: inherit; text-align: center; }
+#exitMatch::backdrop { background: #030711bc; }
+#exitMatch p { margin: 12px 0; }
+.match-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.match-actions button { padding: 9px 14px; }
+.match-actions [hidden], #multiplayerMode[hidden] { display: none !important; }
+#gameCanvas { touch-action: none; -webkit-touch-callout: none; user-select: none; }
+
+/* Battle briefings and command controls */
+#app [hidden] { display: none !important; }
+#syncBadge { position:absolute; top:max(14px,env(safe-area-inset-top)); left:max(18px,env(safe-area-inset-left)); color:#9fe6d7; font:700 12px system-ui; background:#0b171edb; padding:6px 11px; border:1px solid #416660; border-radius:20px; z-index:2 }
+#syncBadge.warning { color:#ffd477; border-color:#946331 }
+#syncBadge:empty { display:none }
+#brief { box-sizing:border-box; width:min(510px,90vw); max-height:90dvh; overflow:auto; margin:auto; padding:clamp(15px,4dvh,30px); color:#f3f9ff; border:1px solid #53717c; background:radial-gradient(ellipse at top right,#25434a,transparent 65%),linear-gradient(140deg,#182630,#0b131b); text-align:left }
+#brief::backdrop { background:#02070ed9; backdrop-filter:blur(5px) }
+#briefKind,.intel-tag { color:#77e6d2; font:800 11px system-ui; letter-spacing:.15em; text-transform:uppercase }
+#brief h2 { font-size:clamp(21px,5vh,31px); margin:5px 0 13px; color:white }
+#briefBody { line-height:1.45; color:#c2d3df; font-size:clamp(13px,2.4vh,16px) }
+#briefBody strong { color:#ffca67 }
+#brief .match-actions { justify-content:flex-end; position:sticky; bottom:0; padding:8px; background:#101c26; border-radius:10px }
+.scout-row { display:flex; align-items:center; gap:10px; border-top:1px solid #ffffff17; padding:7px 0 }
+.scout-row b { margin-left:auto; color:#ffd177 }
+.scout-row i { border-radius:50%; width:12px; height:12px; background:var(--dot); box-shadow:0 0 9px var(--dot) }
+#report { margin:10px 0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; color:#a7bdca; font-size:clamp(11px,1.8vh,15px) }
+#report span { padding:6px; border:1px solid #ffffff12; border-radius:8px; background:#06111a80 }
+#report b { display:block; color:#eaf8ff; font-size:1.12em; overflow-wrap:anywhere }
+#report .squad { grid-column:1/-1; text-align:left }
+#app #resultModal .result-card { overflow-y:auto; overscroll-behavior:contain; isolation:isolate }
+#app #resultModal .result-card::before { inset:0; pointer-events:none; animation:none }
+#forecast { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px }
+#forecast button,#priority select,#coach button { background:#192e3a; border:1px solid #466675; color:#c0e7fa; border-radius:7px; padding:6px; min-height:31px; font-size:clamp(11px,1.8vh,15px); box-shadow:none }
+#forecast button { flex:1 0 auto }
+#forecast #scout { color:#ffd376 }
+#forecast #scout.boss { color:#ff9886; border-color:#cf6151 }
+#forecast button[aria-pressed=true],#app .voted { background:#165045; border-color:#5adcbd; color:#caffee }
+#priority { display:flex; align-items:center; flex-wrap:wrap; gap:4px; color:#b1c7d6; margin:7px 0; font-weight:700; font-size:var(--ui-sm) }
+#priority select { flex:1; min-width:0; max-width:100% }
+#app .battle-viewport { position:relative }
+#coach,#buildTray { position:absolute; z-index:8; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:9px; border:1px solid #5b7889; background:#0b1723f5; box-shadow:0 5px 20px #0008; padding:6px 9px; border-radius:12px; width:max-content; max-width:96% }
+#coach { top:5px; font-size:clamp(11px,2vh,15px); color:#fff0bd; border-left:4px solid #ffbf4a }
+#coach button { flex:none }
+#buildTray { bottom:6px }
+#buildTray button { padding:8px 15px; font-size:14px; min-height:36px }
+#teamKey { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:5px }
+.unit-tag { display:inline-block; font-size:clamp(10px,1.8vh,14px); color:var(--unit); border-left:3px solid; background:#07131ec9; padding:3px 5px; max-width:100%; overflow-wrap:anywhere }
+#app .level-card .intel-tag { letter-spacing:.06em; font-size:clamp(9px,1.5vh,12px); display:block; margin:5px 0 }
+#app #settingsModal .settings-card { overflow-y:auto }
+#app #settingsModal .settings-body { overflow-y:auto; min-height:0 }
+#app .room-player-tag.ready { color:#73edbd; background:#104838 }
+body.low-fx #home *,body.low-fx .modal *,body.low-fx .result-card * { animation:none !important; transition:none !important }
+#buildTray.above { top:6px; bottom:auto }
+.ready-tip { font-size:var(--ui-sm); color:#b9d9e4; margin:8px 0 0 }
+#app #resultModal .match-actions { position:sticky; bottom:0; background:#101b24ee; border-radius:12px; padding:6px; z-index:2 }
+#app #game .game-tools { overflow-y:auto; scrollbar-width:thin }
+#app #game .game-tools > * { flex-shrink:0 }
+#app #game #priority select { color-scheme:dark; cursor:pointer }
+#app #game #forecast button:disabled { opacity:.62 }
+#app #game #forecast button:focus-visible,#priority select:focus-visible { outline:2px solid #ffbe50; outline-offset:2px }
+#app .multiplayer-map-picker .level-card {
+  background:linear-gradient(115deg,#0c1821fa 8%,#0d1b25e0 60%,#0b151ead),var(--stage-art) center/cover;
+  border-color:#456173; transition:border-color .15s ease,box-shadow .15s ease;
+}
+#app .multiplayer-map-picker .level-card.my-vote {
+  border-color:#72f0cb; box-shadow:inset 0 0 0 1px #72f0cb66,0 0 15px #51ffbc19;
+}
+#app .multiplayer-map-picker .level-card .stage-stars,
+#app .multiplayer-map-picker .level-card p { display:none }
+#app .multiplayer-map-picker .stage-votes { min-height:26px; margin:5px 0; display:flex; align-items:center; gap:5px; flex-wrap:wrap }
+#app .multiplayer-map-picker .unit-tag { font-weight:800; border-radius:5px }
+#app .multiplayer-map-picker .level-card.locked { filter:grayscale(1) }
+#app .multiplayer-map-picker .level-action.voted { background:linear-gradient(#238263,#14533f); border-color:#86ffdc; box-shadow:0 3px 0 #0a322b }
+#app #game .unit-tag { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; border-radius:4px }
+#app .level-card-main { padding-bottom:6px }
+#app #brief { border-radius:18px; box-shadow:0 20px 70px #000b,inset 0 1px #9ce5fb22 }
+#app #brief .match-actions button { min-height:38px }
+#app #brief :focus-visible { outline:2px solid #97f6df; outline-offset:3px }
+#app #report .unit-tag { border-left:3px solid currentColor }
+@media (max-height:420px) {
+  #app #syncBadge { top:6px; font-size:10px; padding:4px 8px }
+  #app #game #forecast { display:grid; grid-template-columns:1fr 1fr }
+  #app #game #forecast button { font-size:10px; padding:3px; line-height:1.14 }
+  #app #game #forecast:has(#autoWave[hidden]) { grid-template-columns:1fr }
+  #app #game #coach { max-width:92%; top:2px; padding:3px 6px; gap:4px }
+  #app #report span { padding:4px }
+}
+#app #battleSync { display:block; color:#ffe099; font:700 var(--ui-sm) system-ui; padding:5px; margin-bottom:6px; border-left:3px solid #efb850; background:#492c157a; overflow-wrap:anywhere }
+
+/* Account controls share the dark steel, teal and gold battle palette. */
+#app .policy-link { display:inline-flex; align-items:center; min-height:36px; padding:4px 10px; color:#90ead7; font-weight:700; font-size:clamp(12px,2.2vh,15px); text-underline-offset:4px }
+#app .auth-body .policy-link { justify-self:center }
+#app #accountNotice { font-size:14px; margin:5px auto; color:#98ead9 }
+#app #authScreen .auth-card { max-height:calc(100dvh - 18px); overflow-y:auto; overscroll-behavior:contain }
+#app .account-actions { border:1px solid #3c5361; background:#0c171f; border-radius:13px; overflow:hidden }
+#app .account-label, #app .account-item, #app #policyDialog header {
+  display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px
+}
+#app .account-label { color:#a3c2d0; background:#1c303d }
+#app .account-label strong { font-size:14px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#app .account-label small,#app #policyDialog header span,#app #deleteStep {
+  font:800 11px/1.4 system-ui; letter-spacing:.11em; text-transform:uppercase; color:#f2ca70
+}
+#app #settingsModal .account-item {
+  width:100%; min-height:42px; font:700 15px system-ui; background:none; border:none; border-radius:0;
+  box-shadow:none; color:#a3e9dd; text-decoration:none; text-shadow:none; transform:none
+}
+#app #settingsModal #deleteAccount { color:#ff9e94; border-top:1px solid #31414d }
+#app #settingsModal .account-item:hover { background:#ffffff0c }
+#app .account-item span { font-size:23px; line-height:1; color:inherit }
+#app .account-dialog {
+  margin:auto; padding:0; width:min(490px,90vw); max-width:calc(100vw - 24px);
+  max-height:calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  color:#eef6fb; background:linear-gradient(145deg,#1e303d,#0b141d 78%);
+  border:1px solid #496273; border-radius:19px; box-shadow:0 20px 72px #000c; overflow:auto;
+  overscroll-behavior:contain; text-align:left; color-scheme:dark
+}
+#app .account-dialog::backdrop { background:#03090fd9; backdrop-filter:blur(5px) }
+#app #policyDialog[open] { display:flex; flex-direction:column; width:min(780px,90vw); height:90dvh; overflow:hidden }
+#app #policyDialog header { border-bottom:1px solid #354c5b; padding:8px 16px; flex:none }
+#app #policyPage { width:100%; border:0; flex:1; min-height:0; background:#0b151e }
+#app #deleteForm { padding:clamp(15px,3.5dvh,28px); font:15px/1.45 system-ui }
+#app #deleteTitle { margin:5px 0 10px; font-size:clamp(21px,5vh,29px); color:#fff }
+#app #deleteForm p { margin:10px 0; color:#c4d3dd; overflow-wrap:anywhere }
+#app #deleteName { color:#fff }
+#app .loss-card { display:grid; gap:3px; color:#efc4bd; border-left:3px solid #ff8274; background:#3c2228; border-radius:8px; padding:12px }
+#app .loss-card strong { color:#ffe0d3 }
+#app #deleteVerify label { font-weight:700; display:block; margin-top:12px }
+#app #deletePassword { width:100%; padding:11px; min-height:44px; background:#07121a; border:1px solid #567180; border-radius:9px; font-size:16px; color:white; margin-top:5px; user-select:text; -webkit-user-select:text }
+#app #deleteStatus { color:#ffbaab; font-weight:600 }
+#app #deleteStatus:empty { display:none }
+#app .delete-buttons { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 4px }
+#app .delete-buttons button { flex:1 1 auto; min-height:43px; padding:9px 12px; font-size:14px; line-height:1.2 }
+#app #confirmDelete { background:linear-gradient(#c84b41,#922b26); border:1px solid #ff978e; color:white; box-shadow:0 3px #5e1916 }
+#app :is(.account-dialog,.account-actions) :focus-visible,#app .policy-link:focus-visible { outline:2px solid #8eeedb; outline-offset:-2px }
+@media (max-height:450px) {
+  #app #deleteForm { font-size:14px; padding:12px 18px }
+  #app #deleteForm p,#app #deleteTitle { margin:5px 0 }
+  #app .delete-buttons { margin-top:10px }
+  #app #authScreen .auth-card { padding-block:12px }
+  #app #authScreen #authIntro { margin-top:5px }
+  #app #settingsModal .settings-body { grid-auto-rows:max-content }
+}
+
+/* The encounter strip owns a row above the actual canvas. */
+#app #game .battle-viewport { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+#app #game .battle-map { grid-row:2; grid-column:1 }
+#app #game #bossBar {
+  grid-row:1; grid-column:1; display:none; position:static; transform:none;
+  width:min(100%,760px); border-radius:0 0 9px 9px; padding:4px 12px;
+  box-sizing:border-box; background:linear-gradient(105deg,#421d24,#181b26);
+  box-shadow:none; animation:none; border:1px solid #b46256;
+}
+#app #game #bossBar.show { display:block }
+#app #bossBar .boss-bar-head { display:flex; align-items:center; gap:8px }
+#app #bossBar .boss-identity { display:flex; align-items:center; gap:8px; min-width:0 }
+#app #bossBar .boss-identity small { order:2; color:#ffc182; font-size:11px; letter-spacing:.04em }
+#app #bossBar #bossName,#app #bossBar #bossHpText { font-size:clamp(12px,2vh,16px); line-height:1.2 }
+#app #bossBar .boss-vitals { margin-left:auto }
+#app #bossBar .boss-vitals small,#app #bossBar .boss-emblem { display:none }
+#app #bossBar .boss-bar-track { height:5px; margin-top:3px }
+.toolScroll { display:contents }
+#app #exitMatch .match-actions { flex-wrap:wrap }
+#app #exitSummary { max-width:45ch; line-height:1.45 }
+#app #resultDetail { text-align:center; color:#aed1e1; margin:5px auto 10px; font-size:var(--ui-sm) }
+#app #openDailyRewards.has-claim { box-shadow:0 0 0 2px #ffcd68,0 0 16px #efb53955 }
+#app #missionBoard { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
+#app #missionBoard[hidden],#app .daily-body[hidden],#app #saveExit[hidden],#app #voteClock[hidden] { display:none }
+#missionBoard article { padding:10px; display:flex; gap:14px; align-items:center; background:linear-gradient(110deg,#233c46,#11212d); border-radius:10px; border:1px solid #425965 }
+#missionBoard article div { flex:1; min-width:0 }
+#missionBoard small,#missionBoard strong { display:block; font-size:var(--ui-md); line-height:1.4 }
+#missionBoard small { color:#ffdb87; font-size:var(--ui-sm) }
+#missionBoard progress { width:100%; height:7px; accent-color:#72edc4 }
+#missionBoard button,#app #showMissions { padding:7px 12px; min-height:34px; font-size:var(--ui-sm) }
+#app #showMissions { margin-left:auto; margin-right:7px }
+#app #voteClock { position:sticky; z-index:4; top:0; text-align:center; padding:6px; color:#ffe29f; border:1px solid #775c35; background:#302817; border-radius:8px; margin:0 0 8px; font-size:var(--ui-md) }
+#app #levelModal .level-card { overflow:hidden; border-radius:12px; background-color:#10222e; box-shadow:0 4px 14px #020e1938; border-color:#3d5666 }
+#app #levelModal .level-card.locked { opacity:.78; filter:saturate(.55) }
+#app #levelModal .level-card h3 { margin:9px 0 0; font-size:clamp(15px,2.3vh,23px); color:#fff1ce }
+#app #levelModal .level-card p { font-size:var(--ui-sm); margin:5px 0 0; line-height:1.25 }
+#app #levelModal .level-card .clearPay { color:#ffda90; font-variant-numeric:tabular-nums }
+#app #levelModal .stageScene { min-height:clamp(80px,13vh,140px); border-radius:8px; background-size:cover; background-position:center; position:relative; display:flex; align-items:flex-end; justify-content:space-between; padding:8px; font-size:var(--ui-md); font-weight:850; color:white; text-shadow:0 2px 3px black; overflow:hidden }
+#app #levelModal .stageScene img { width:clamp(50px,9vh,85px); position:absolute; top:0; right:4px; filter:drop-shadow(0 3px 3px #0009) }
+#app #levelModal .stage-stars { margin:0; font-size:var(--ui-md); z-index:1 }
+#app #levelModal .stageBoss,.weekly { font-size:var(--ui-sm); color:#9cd9f6; font-weight:700 }
+#app #levelModal .intelLink { margin-top:auto; font-size:var(--ui-sm); color:#c8dfed; background:#223744; box-shadow:none; border:1px solid #3d5361; padding:5px; min-height:30px }
+#app #levelModal .level-action { margin-top:7px }
+#app #levelModal .survival { background:linear-gradient(150deg,#292449,#161d31); border-color:#8877be }
+.survival .stageScene { background:radial-gradient(ellipse at 70% 40%,#5a4e90,#131831); color:#c8baff }
+.survival strong { font-size:54px; line-height:1; color:#c6baff }
+#app #levelModal .survival .level-action { margin-top:auto }
+#app #brief .stageBrief strong { color:#ffcb75 }
+.stageBrief p { margin:4px 0 12px }
+#app #brief { display:none }
+#app #brief[open] { display:flex; flex-direction:column; overflow:hidden; max-height:90dvh }
+#app #brief #briefBody { overflow-y:auto; min-height:0; overscroll-behavior:contain }
+#app #brief .match-actions { flex:none; position:static }
+
+#app #starVault { margin-left:auto; color:#ffe19a; font-size:var(--ui-md); white-space:nowrap }
+#app #starVault.primary { color:#fff }
+#app #starVault[hidden] { display:none }
+.milestone { display:grid; grid-template-columns:1fr 1.5fr 1fr; padding:10px 4px; border-bottom:1px solid #a6caff25; color:#b2bfd0; font-variant-numeric:tabular-nums }
+.milestone b { text-align:right }
+.milestone.earned strong { color:#ffdc79 }
+.milestone.earned b { color:#8fe1cf }
+
+/* Commander armoury and in-wave controls */
+#app #openOrders { margin-left:auto; color:#9ce6ef; border-color:#486676 }
+#app #orderDialog { margin:auto; width:min(960px,94vw); height:min(640px,91dvh); padding:clamp(12px,2vw,24px); color:#f3f9ff; background:radial-gradient(ellipse at top left,#26445580,transparent 57%),#101b25; border:1px solid #53717c; border-radius:18px; overflow:hidden; box-shadow:0 20px 75px #000b }
+#app #orderDialog[open] { display:flex; flex-direction:column; gap:12px }
+#orderDialog::backdrop { background:#03090fdc; backdrop-filter:blur(6px) }
+#orderDialog header,#orderGrid article>div { display:flex; align-items:center; gap:12px }
+#orderDialog h2,#orderDialog h3,#orderDialog p { margin:0 }
+#orderDialog h2 { font-size:clamp(19px,3.2vh,28px) }
+#orderDialog p { font-size:clamp(13px,1.8vh,16px); line-height:1.38; color:#c1d1df }
+#orderDialog #orderCount { margin-left:auto; color:#fdd687; font-size:14px }
+#orderGrid { flex:1; min-height:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); overflow-y:auto; overscroll-behavior:contain; gap:10px; padding:2px; scrollbar-width:thin }
+#orderGrid article { display:flex; flex-direction:column; gap:9px; background:linear-gradient(145deg,color-mix(in srgb,var(--tint) 12%,#14202c),#131e29 75%); border:1px solid #364856; border-radius:12px; padding:14px }
+#orderGrid article.equipped { border-color:var(--tint); box-shadow:inset 0 0 20px color-mix(in srgb,var(--tint) 10%,transparent) }
+#orderGrid h3 { font-size:clamp(16px,2.2vh,20px) }
+#orderGrid article small { color:var(--tint); font-weight:800; letter-spacing:.1em; font-size:10px }
+#orderGrid article svg { flex:none; width:42px; height:42px; padding:6px; color:var(--tint); background:#08142091; border:1px solid color-mix(in srgb,var(--tint) 56%,transparent); border-radius:12px }
+#gameCanvas.targeting { cursor:crosshair; touch-action:none; outline:2px solid #ffab61; outline-offset:-2px }
+#orderGrid button { margin-top:auto; font-size:13px; min-height:36px; padding:6px }
+#orderGrid button[aria-pressed=true] { color:var(--tint); border-color:var(--tint) }
+#orderGrid button:disabled { opacity:1; color:#acbeca; background:#101a24; box-shadow:none }
+#app .orderIntel,#app #orderPrize { display:flex; align-items:center; gap:5px; color:var(--tint); font-size:var(--ui-sm,13px); font-weight:750 }
+#app .orderIntel svg,#orderPrize svg { width:1.35em; height:1.35em; flex:none }
+#app #orderPrize { justify-content:center; font-size:clamp(12px,1.8vh,16px); padding:5px; margin-top:4px }
+#app #orderPrize.unlocked { background:#ffffff0b; border:1px solid var(--tint); border-radius:8px; padding:8px }
+#app #orderBar { display:flex; gap:5px; margin-bottom:5px; flex:none }
+#app #orderBar button { flex:1; display:flex; justify-content:center; align-items:center; gap:5px; flex-wrap:wrap; color:var(--tint); background:#101b27; padding:6px 2px; min-width:0; font-size:12px; line-height:1.1; box-shadow:none; border:1px solid var(--tint); border-radius:9px }
+#app #orderBar svg { flex:none; width:20px; height:20px }
+#app #orderBar button:disabled { opacity:.68; border-color:#52616c }
+#app #orderBar button.casting { background:var(--tint); color:#0e1b27; opacity:1 }
+@media(max-width:800px),(max-height:540px) {
+  #app #orderDialog[open] { gap:7px }
+  #orderDialog h2 { display:inline; margin-left:6px }
+  #orderGrid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
+  #orderGrid article { padding:8px; gap:4px }
+  #orderGrid article small { letter-spacing:.04em }
+  #orderGrid article p { line-height:1.24 }
+  #orderGrid article svg { width:34px; height:34px }
+  #orderGrid button { min-height:34px }
+  #app #orderBar { margin:0 }
+  #app #orderBar button { flex-direction:column; font-size:10px; gap:2px; padding:3px 0; min-height:38px }
+  #app #orderBar svg { width:17px; height:17px }
+}

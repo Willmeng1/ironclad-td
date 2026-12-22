@@ -1,3 +1,4 @@
+(()=>{
 "use strict";
 
 function multiplayerWaveDifficulty(wave, totalWaves, playerCount) {
@@ -19,7 +20,48 @@ function multiplayerWaveDifficulty(wave, totalWaves, playerCount) {
   };
 }
 
-function damageMob(mob, amount, ownerId) {
+const targetModes = ["First", "Last", "Strongest", "Weakest", "Closest", "Boss"];
+function chooseTarget(tower, mobs, range, distanceToBase) {
+  let best = null, score = Infinity;
+  for (const mob of mobs) {
+    if (mob.hp <= 0) continue;
+    const d = (mob.x - tower.x) ** 2 + (mob.y - tower.y) ** 2;
+    if (d > range * range) continue;
+    let value;
+    switch (tower.mode) {
+      case "Last": value = -distanceToBase(mob); break;
+      case "Strongest": value = -mob.hp; break;
+      case "Weakest": value = mob.hp; break;
+      case "Closest": value = d; break;
+      case "Boss": value = distanceToBase(mob) - (mob.boss ? 1e6 : 0); break;
+      default: value = distanceToBase(mob);
+    }
+    if (value < score) { best = mob; score = value; }
+  }
+  return best;
+}
+
+function newStats() {
+  return { seconds: 0, damage: 0, towers: {}, players: {} };
+}
+
+function damageMob(mob, amount, ownerId, stats, tower) {
+  if (mob.boss && amount>0) { mob.lastHit=mob.age||0; if(mob.shielded)amount*=.5; }
+  if (stats && mob.hp > 0 && amount > 0) {
+    const dealt = Math.min(amount, mob.hp);
+    stats.damage += dealt;
+    if (tower) {
+      const key = tower.uid || tower.id;
+      const entry = stats.towers[key] ||= { id: tower.id, damage: 0, kills: 0, slot: tower.slot };
+      entry.damage += dealt;
+      if (amount >= mob.hp) entry.kills++;
+      if (tower.slot) {
+        const player = stats.players[tower.slot] ||= { damage: 0, kills: 0 };
+        player.damage += dealt;
+        if (amount >= mob.hp) player.kills++;
+      }
+    }
+  }
   const wasAlive = mob.hp > 0;
   mob.hp -= amount;
   if (wasAlive && mob.hp <= 0) mob.killOwnerId = ownerId || null;
@@ -320,8 +362,205 @@ function monsterForSpawn(level, wave, index) {
 }
 
 globalThis.IroncladSimulationRules = {
-  multiplayerWaveDifficulty, damageMob, towerStatsAtLevel, supportBonusesForTower, combatStatsForTower,
+  newStats, targetModes, chooseTarget, multiplayerWaveDifficulty, damageMob, towerStatsAtLevel, supportBonusesForTower, combatStatsForTower,
   moveMob, pathLength, pointOnPath, calculateMobPathProgress,
   updateRemoteMobPosition,
   midGamePressure, lateStageBossHpScale, earlyStagePressure, stageEase, baseMobHpForStage, waveHealthScale, createWaveSpawns, monsterForSpawn,
 };
+
+// Campaign tuning is shared by solo, scouting, co-op and the balance runner.
+// Inventory boosts always improve combat. Enemies never scale up with an upgrade.
+const chapterNames = ["Greenwatch","Moonlit Pass","Bone Ridge","Cinder Vale","Glacier Gate","Blight Marsh","Iron Citadel","Crimson Reach","Hollow Crossing","Watcher's Rift","Granite Keep","Venom Hollow","Thunder Peak","Inferno Road","Last Bastion"];
+const chapters = [
+  // Recommended inventory level, regular HP multiplier, boss HP before team scaling
+  [1,.94,4900],[3,.95,5940],[5,.94,7860],[6,.96,7910],
+  [6,.89,7180],[7,.59,8080],[8,.77,9400],[8,.83,13400],
+  [8,.79,11800],[9,.72,12600],[9,.69,18400],[10,.67,17500],
+  [10,.47,19600],[10,.46,17900],[10,.50,16900]
+];
+const powers = {
+  rage:["Enrage","Moves 18% faster below 35% health."],
+  shield:["Aegis","Takes half damage for 2 seconds every 8 seconds."],
+  quake:["Shockwave","Stuns nearby attack towers for 1 second every 9 seconds."],
+  call:["Reinforcements","Calls two escorts at 70% and 35% health."],
+  mend:["Regrowth","Heals 1% per second after 2 seconds without a hit."],
+  emp:["Blackout","Disables the nearest three attack towers for 1.4 seconds every 10 seconds."]
+};
+const powerOrder = ["rage","shield","quake","call","emp","mend","shield","rage","call","emp","quake","mend","emp","call","shield"];
+const weeklyRules = ["Swift patrols","Armoured column","Rich reserves"];
+function chapter(id) {
+  const [recommended,hp,bossHp] = chapters[id-1];
+  return {name:chapterNames[id-1],recommended,hp,bossHp,power:powerOrder[id-1]};
+}
+function payout(level,wave,won) {
+  if(level.endless) {
+    const cleared = Math.max(0,wave-1);
+    return {gems:Math.floor(cleared/2)+5*Math.floor(cleared/10),coins:cleared*18,xp:cleared*24};
+  }
+  // A loss on the last wave always pays exactly four fifths of a clear.
+  const f=won ? 1 : .8 * Math.pow(Math.min(1,Math.max(0,wave)/level.waves),2);
+  const n=level.id;
+  return {gems:Math.round((20+5*n)*f),coins:Math.round((275+125*n)*f),xp:Math.round((150+285*n)*f)};
+}
+function campaignLevel(level,{endless=false,week=0}={}) {
+  const modifier = weeklyRules[week%weeklyRules.length];
+  return {...level,endless,week,modifier,waves:endless ? Infinity : level.waves,
+    startCoins:level.startCoins+(level.id===1?60:0)+(endless && modifier===weeklyRules[2]?180:0)};
+}
+function bossWave(level,wave){return level.endless ? wave>0 && wave%10===0 : wave===level.waves;}
+function encounter(level,wave) {
+  return level.endless ? Math.floor((wave-1)/10)%15+1 : level.id;
+}
+function wavePlan(level,wave,players) {
+  const cycle = level.endless ? Math.floor((wave-1)/10) : 0;
+  const round = level.endless ? (wave-1)%10+1 : wave;
+  const boss = level.endlessBosses?.[encounter(level,wave)-1] || level.boss;
+  const bounds = level.endless ? {...level,waves:10,boss} : level;
+  const plan=createWaveSpawns(bounds,round,players,i=>monsterForSpawn(bounds,round,i));
+  const tuning=chapter(level.id);
+  const rise=level.endless ? 1+cycle*.6+cycle*cycle*.16 : 1;
+  const health=rise*(level.endless && level.modifier===weeklyRules[1]?1.15:1);
+  for(const spawn of plan) {
+    if(spawn.boss) {
+      spawn.hp=tuning.bossHp*health*multiplayerWaveDifficulty(round,bounds.waves,players).bossHp;
+      spawn.power=chapter(encounter(level,wave)).power;
+    } else {spawn.hp*=health*tuning.hp;spawn.elite=spawn.monster.tier>=3 && spawn.heavy;}
+    if(level.endless) spawn.speed*=Math.min(1.65,1+cycle*.05)*(level.modifier===weeklyRules[0]?1.08:1);
+  }
+  return plan;
+}
+function tickBoss(state,dt,spawn) {
+  for(const tower of state.placed) if(tower.stun>0) tower.stun=Math.max(0,tower.stun-dt);
+  const boss=state.mobs.find(m=>m.boss && m.hp>0);
+  if(!boss?.power)return;
+  const age=boss.age=(boss.age||0)+dt;
+  const ratio=boss.hp/boss.maxHp;
+  boss.effect="";
+  if(boss.power==="rage" && ratio<.35) {
+    if(!boss.enraged){boss.speed*=1.18; boss.enraged=true;}
+    boss.effect="Enraged";
+  } else if(boss.power==="shield"){
+    boss.shielded=age%8>=6;
+    if(boss.shielded)boss.effect="Shielded";
+  } else if(boss.power==="mend" && age-(boss.lastHit||0)>2 && ratio<1){
+    boss.hp=Math.min(boss.maxHp,boss.hp+boss.maxHp*.01*dt);
+    boss.effect="Healing";
+  } else if(boss.power==="call"){
+    const count=boss.calls||0;
+    if(count<2 && ratio<=(count===0 ? .7 : .35)){
+      boss.calls=count+1;
+      const monster=state.currentLevel.monsters[0];
+      for(const distance of [32,68]){
+        const progress=Math.max(0,(boss.progress||0)-distance);
+        const path=state.currentLevel.paths[boss.pathIndex];
+        
+        spawn({monster,pathIndex:boss.pathIndex,hp:boss.maxHp*.022,speed:boss.speed*1.32,baseDamage:2,reward:0});
+        const escort=state.mobs.at(-1);
+        moveMob(escort,path,progress); escort.progress=progress;
+      }
+    }
+  } else if(boss.power==="emp"||boss.power==="quake"){
+    const emp=boss.power==="emp",period=emp?10:9;
+    if(age%period>period-1.5)boss.effect="Charging";
+    if(age>=(boss.pulse||period)){
+      boss.pulse=age+period;
+      const distance=t=>Math.hypot(t.x-boss.x,t.y-boss.y);
+      const candidates=state.placed.filter(t=>!["support","income"].includes(t.kind) && (emp||distance(t)<165));
+      for(const t of candidates.sort((a,b)=>distance(a)-distance(b)).slice(0,emp?3:Infinity)) t.stun=emp?1.4:1;
+    }
+  }
+}
+// Commander IDs are the one campaign stage where each order drops.
+const orders = [
+  {id:9, name:"Freeze", icon:"snow", color:"#82ddff", duration:5, cooldown:60, slow:60},
+  {id:11,name:"Airstrike", icon:"target", color:"#ffab61", duration:0, cooldown:90, radius:115, hit:45, bossHit:12},
+  {id:13,name:"Overdrive", icon:"bolt", color:"#ffe275", duration:8, cooldown:75, haste:50},
+  {id:15,name:"Emergency Shield", icon:"shield", color:"#74efcc", duration:6, cooldown:120, shield:true}
+];
+const orderFor=id=>orders.find(order=>order.id===id);
+// Use identical combat steps at different frame rates and play speeds.
+const combatStep=1/60;
+// Carry sub-frame time forward. Speed controls change how many identical
+// combat steps run per frame, never the length of a reload or a stun.
+function advanceCombat(clock,seconds,update) {
+  clock.remainder=(clock.remainder||0)+seconds;
+  const ticks=Math.floor((clock.remainder+1e-10)/combatStep);
+  clock.remainder=Math.max(0,clock.remainder-ticks*combatStep);
+  for(let i=0;i<ticks;i++)if(update(combatStep)===false)break;
+}
+const dropRate=.10;
+function orderDrop(level,won,owned,random=Math.random) {
+  if(!won || level.endless || !orderFor(level.id) || owned.includes(level.id))return null;
+  return random()<dropRate ? level.id : null;
+}
+function cleanOrders(ids,owned) {
+  return [...new Set(Array.isArray(ids)?ids:[])].filter(id=>orderFor(id) && (!owned||owned.includes(id)));
+}
+// Timers use combat seconds. The slot survives a socket reconnect.
+function newCommands() {return {casts:[],slow:0,haste:0,shield:false};}
+function activeSeconds(cast) {
+  const order=orderFor(cast.id);
+  return order ? Math.max(0,cast.left-order.cooldown+order.duration) : 0;
+}
+function tickCommands(commands,dt) {
+  if(!commands.casts.length)return;
+  commands.slow=commands.haste=0;
+  commands.shield=false;
+  for(const cast of commands.casts) {
+    cast.left=cast.left-dt<1e-8 ? 0 : cast.left-dt;
+    if(activeSeconds(cast)<=1e-8)continue;
+    const order=orderFor(cast.id);
+    commands.haste=Math.max(commands.haste,order.haste||0);
+    commands.slow=Math.max(commands.slow,order.slow||0);
+    if(order.shield)commands.shield=true;
+  }
+  if(commands.casts.some(c=>!c.left))commands.casts=commands.casts.filter(c=>c.left);
+}
+function validStrikePoint(point) {
+  return Number.isFinite(point?.x) && Number.isFinite(point?.y) &&
+    point.x>=0 && point.x<=1000 && point.y>=0 && point.y<=650;
+}
+function castOrder(state,slot,slots,id,point,ownerId=null) {
+  const order=orderFor(id);
+  if(!order || !slots.includes(id) || !state.runningWave || state.ended || state.levelEnded ||
+    !state.mobs.some(m=>m.hp>0) || state.commands.casts.some(c=>c.id===id && c.slot===slot))return false;
+  const cast={id,slot,left:order.cooldown};
+  if(order.radius) {
+    if(!validStrikePoint(point))return false;
+    cast.x=point.x;
+    cast.y=point.y;
+    for(const mob of state.mobs) {
+      if(mob.hp<=0 || Math.hypot(mob.x-point.x,mob.y-point.y)>order.radius)continue;
+      const before=mob.hp;
+      const amount=mob.maxHp*(mob.boss?order.bossHit:order.hit)/100;
+      damageMob(mob,amount,ownerId,state.stats);
+      if(slot) {
+        const player=state.stats.players[slot]??={damage:0,kills:0};
+        player.damage+=before-Math.max(0,mob.hp);
+        if(mob.hp<=0)player.kills++;
+      }
+    }
+  }
+  state.commands.casts.push(cast);
+  tickCommands(state.commands,0);
+  return true;
+}
+// Advance weapon clocks faster. A running reload returns to normal immediately
+// when Overdrive ends. Economy and troop production keep their normal cadence.
+function weaponRate(tower,commands) {
+  return !commands?.haste || ["support","income","summon"].includes(tower.kind) ? 1 : 1+commands.haste/100;
+}
+function boostedStats(stats,commands,tower) {
+  const rate=weaponRate(tower,commands);
+  if(rate===1)return stats;
+  return {...stats,reload:stats.reload/rate,beamDamage:stats.beamDamage*rate};
+}
+function shieldGate(mob,commands) {
+  // Bosses wait at the gate. They must still be killed to win.
+  if(mob.boss && mob.escaped && commands.shield)mob.escaped=false;
+}
+Object.assign(globalThis.IroncladSimulationRules,{combatStep,advanceCombat,orders,orderFor,dropRate,orderDrop,cleanOrders,newCommands,tickCommands,activeSeconds,validStrikePoint,castOrder,weaponRate,boostedStats,shieldGate});
+Object.assign(globalThis.IroncladSimulationRules,{chapter,powers,payout,campaignLevel,bossWave,encounter,wavePlan,tickBoss,weeklyRules});
+
+
+})();
