@@ -1,3 +1,5 @@
+const campaign = globalThis.IroncladSimulationRules;
+const currentWeek = () => Math.floor((Date.now()+259200000)/604800000);
 const canvas = document.querySelector("#gameCanvas");
 const forceMobileLayout = location.search.includes("mobile=1");
 const forceLaptopLayout = !forceMobileLayout && (location.pathname === "/laptop"
@@ -906,7 +908,10 @@ const els = {
   resultTitle: document.querySelector("#resultTitle"),
   resultGems: document.querySelector("#resultGems"),
   resultXp: document.querySelector("#resultXp"),
-  resultCountdown: document.querySelector("#resultCountdown"),
+  resultReplay: document.querySelector("#resultReplay"),
+  resultNext: document.querySelector("#resultNext"),
+  resultHome: document.querySelector("#resultHome"),
+  exitMatch: document.querySelector("#exitMatch"),
   battleLoadout: document.querySelector("#battleLoadout"),
   selectedInfo: document.querySelector("#selectedInfo"),
   coins: document.querySelector("#coins"),
@@ -942,15 +947,11 @@ const multiplayer = {
   active: false,
   waveStartTimer: null,
 };
-const MIN_PLAYERS_TO_START = 1;
+const MIN_PLAYERS_TO_START = 2;
 const MAX_MULTIPLAYER_PLAYERS = 4;
 
 function isMultiplayerGame() {
   return multiplayer.active;
-}
-
-function isHostPlayer() {
-  return multiplayer.room?.hostId === multiplayer.socket?.id;
 }
 
 function isSimulationOwner() {
@@ -967,6 +968,8 @@ function ownPlacedTowers() {
 }
 
 function activeLoadout() {
+  if (multiplayer.active && myPlayer()?.loadout?.length) return myPlayer().loadout;
+  if (checkpointLoadout && !multiplayer.active) return checkpointLoadout;
   const equipped = state.loadout.filter((id) => towerById(id));
   return equipped.length ? equipped.slice(0, 5) : [...STARTER_TOWER_IDS];
 }
@@ -1246,6 +1249,11 @@ function updateDailyCountdown() {
   const claimedToday = dailyRewardClaimedToday();
   if (els.openDailyRewards) els.openDailyRewards.classList.toggle("has-reward", !claimedToday);
   if (!els.dailyCountdown) return;
+  if(!document.getElementById("missionBoard").hidden) {
+    if(state.missions?.day!==dateKey())drawMissions();
+    els.dailyCountdown.textContent="Reset in "+formatCountdown(msUntilNextDailyReward());
+    return;
+  }
   els.dailyCountdown.textContent = claimedToday
     ? `Next reward in ${formatCountdown(msUntilNextDailyReward())}`
     : "Next reward is ready now.";
@@ -1311,6 +1319,8 @@ function claimDailyReward() {
 
 function saveDataFromState() {
   return {
+    missions: state.missions, bestTimes:state.bestTimes, attempts:state.attempts,
+    endlessBest:state.endlessBest, starClaims:state.starClaims,
     towerVersion: 2,
     playerLevel: state.playerLevel,
     xp: state.xp,
@@ -1331,6 +1341,11 @@ function saveDataFromState() {
 
 function applySaveData(data) {
   if (!data || typeof data !== "object") return;
+  state.missions=Array.isArray(data.missions?.claimed)?data.missions:null;
+  state.bestTimes={...data.bestTimes};
+  state.attempts={...data.attempts};
+  state.endlessBest=Number(data.endlessBest)||0;
+  state.starClaims=Array.isArray(data.starClaims)?data.starClaims:[];
   state.playerLevel = data.playerLevel || 1;
   state.xp = data.xp || 0;
   state.gems = data.gems ?? 30;
@@ -1346,7 +1361,7 @@ function applySaveData(data) {
   state.rewardedMobs = new Set(Array.isArray(data.rewardedMobs) ? data.rewardedMobs : []);
   state.rewardedMobCategories = new Set(Array.isArray(data.rewardedMobCategories) ? data.rewardedMobCategories : []);
   state.redeemedCodes = new Set(data.redeemedCodes || []);
-  state.loadout = (data.loadout || state.loadout)
+  state.loadout = (data.loadout || STARTER_TOWER_IDS)
     .map((id) => (id === "cannon" ? "barracks" : id === "nova" ? "ranger" : id))
     .filter((id, index, list) => state.unlocked.has(id) && list.indexOf(id) === index)
     .slice(0, 5);
@@ -1355,7 +1370,16 @@ function applySaveData(data) {
 
 function save() {
   const data = saveDataFromState();
-  localStorage.setItem(state.isGuest ? "ironclad-td-guest-save" : "hardline-td-save", JSON.stringify(data));
+  try {
+    if(state.isGuest){
+      if(!guestCurrent()){ queueMicrotask(stopStaleGuest);return; }
+      data.guestRevision=guestRevision+1;
+      localStorage.setItem(guestKey,JSON.stringify(data));
+      guestRevision=data.guestRevision;
+    } else localStorage.setItem("hardline-td-save", JSON.stringify(data));
+  } catch {
+    if (state.isGuest) syncBadge("Storage full · Unsaved", true);
+  }
   if (!state.isGuest) queueAccountSave();
 }
 
@@ -1374,6 +1398,19 @@ function load() {
 let authMode = "login";
 let accountSaveTimer = null;
 let accountHeartbeatTimer = null;
+
+const accountOrigin = document.body.dataset.accountOrigin || "";
+async function accountRequest(path, options = {}) {
+  if (!accountOrigin) return fetch(path, options);
+  const url = accountOrigin + path;
+  if (!window.Capacitor?.nativePromise) return fetch(url, options);
+  const { status, data } = await window.Capacitor.nativePromise("CapacitorHttp", "request", {
+    url, method: options.method || "GET", headers: options.headers || {},
+    ...(options.body ? { data: JSON.parse(options.body) } : {}),
+    responseType: "json", connectTimeout: 60000, readTimeout: 60000,
+  });
+  return new Response(JSON.stringify(data), { status });
+}
 
 function authHeaders() {
   return state.authToken ? { Authorization: `Bearer ${state.authToken}` } : {};
@@ -1404,13 +1441,16 @@ function showAuthGate() {
   els.game.classList.remove("active");
 }
 
-function showHomeAfterAuth(username, token, saveData) {
+function showHomeAfterAuth(username, token, saveData, profileId) {
+  state.profileId = profileId || null;
+  ui("accountNotice").hidden = true;
+  els.authPassword.value = "";
   state.isGuest = false;
   state.account = username;
   state.authToken = token;
   if (token) localStorage.setItem("ironclad-td-token", token);
   localStorage.setItem("ironclad-td-user", username);
-  if (saveData) applySaveData(saveData);
+  restoreCloud(username, saveData);
   localStorage.setItem("hardline-td-save", JSON.stringify(saveDataFromState()));
   els.authScreen.classList.remove("active");
   closeModal(els.authModal);
@@ -1419,7 +1459,76 @@ function showHomeAfterAuth(username, token, saveData) {
   if (token) startAccountHeartbeat();
 }
 
+const guestKey = "ironclad-td-guest-save";
+let guestRevision = 0, releaseGuest = null;
+function guestNotice(message) {
+  ui("accountNotice").textContent=message;
+  ui("accountNotice").hidden=false;
+}
+function guestCurrent() {
+  if(!state.isGuest)return true;
+  try {
+    return !!releaseGuest && (JSON.parse(localStorage.getItem(guestKey))?.guestRevision || 0)===guestRevision;
+  } catch { return false; }
+}
+function endGuest() {
+  releaseGuest?.();
+  releaseGuest=null;
+}
+function stopStaleGuest() {
+  if(!state.isGuest)return;
+  endGuest();
+  if(multiplayer.room)leaveMultiplayerRoom();
+  state.isGuest=false;
+  stopDailyCountdown();
+  document.querySelectorAll("dialog[open]").forEach(d=>d.close("stay"));
+  document.querySelectorAll(".modal.open, .result-modal.open").forEach(closeModal);
+  showAuthGate();
+  guestNotice("Guest progress changed in another tab. Reopen Guest to load the latest save.");
+}
+window.addEventListener("storage",e=>{
+  if(state.isGuest && (e.key===guestKey || e.key===null) && !guestCurrent())stopStaleGuest();
+});
+window.addEventListener("pageshow",e=>{
+  if(e.persisted && state.isGuest && !guestCurrent())stopStaleGuest();
+});
 function playAsGuest() {
+  if(state.isGuest || els.playAsGuest.disabled)return;
+  if(!navigator.locks) {
+    // Older webviews still compare revisions on every save and checkpoint.
+    releaseGuest=()=>{};
+    return openGuest();
+  }
+  els.playAsGuest.disabled=true;
+  navigator.locks.request("ironclad-guest",{ifAvailable:true},lock=>{
+    els.playAsGuest.disabled=false;
+    if(!lock)return guestNotice("Guest is open in another tab. Log out there or close it before continuing here.");
+    if(state.authToken || state.screen!=="auth")return;
+    const hold=new Promise(resolve=>{releaseGuest=resolve;});
+    openGuest();
+    return hold;
+  }).catch(()=>{
+    els.playAsGuest.disabled=false;
+    endGuest();
+    guestNotice("Guest storage is unavailable. Reopen the game and try again.");
+  });
+}
+function openGuest() {
+  let guestSave;
+  try {
+    const raw=localStorage.getItem(guestKey);
+    guestSave=raw===null?null:JSON.parse(raw);
+    if(raw!==null && (!guestSave || typeof guestSave!=="object" || Array.isArray(guestSave)))throw Error();
+    guestRevision=guestSave?.guestRevision||0;
+  } catch {
+    endGuest();
+    return guestNotice("Unable to read your guest save. It has been left untouched.");
+  }
+
+  ui("accountNotice").hidden = true;
+  state.profileId = null;
+  cloud = null;
+  syncBadge("Guest · Local");
   clearTimeout(accountSaveTimer);
   clearInterval(accountHeartbeatTimer);
   state.isGuest = true;
@@ -1427,10 +1536,6 @@ function playAsGuest() {
   state.authToken = null;
   localStorage.removeItem("ironclad-td-token");
   localStorage.removeItem("ironclad-td-user");
-  let guestSave = null;
-  try {
-    guestSave = JSON.parse(localStorage.getItem("ironclad-td-guest-save"));
-  } catch { /* Start a fresh guest profile if its saved data is unreadable. */ }
   applySaveData(guestSave && typeof guestSave === "object" && !Array.isArray(guestSave)
     ? guestSave : { gems: 0, metaCoins: 0, loadout: [...STARTER_TOWER_IDS] });
   save();
@@ -1441,15 +1546,17 @@ function playAsGuest() {
 }
 
 async function logout() {
+  if(state.isGuest)endGuest();
   els.logoutButton.disabled = true;
   try {
-    save();
     clearTimeout(accountSaveTimer);
     clearInterval(accountHeartbeatTimer);
     if (state.authToken) await syncAccountSave();
+    cloud = null;
     if (multiplayer.room || multiplayer.active) leaveMultiplayerRoom();
     stopDailyCountdown();
     state.account = null;
+    state.profileId = null;
     state.authToken = null;
     state.isGuest = false;
     localStorage.removeItem("ironclad-td-token");
@@ -1474,7 +1581,7 @@ async function submitAuth(event) {
   els.submitAuth.disabled = true;
   showAuthStatus(authMode === "signup" ? "Creating account..." : "Logging in...");
   try {
-    const response = await fetch(`/api/auth/${authMode}`, {
+    const response = await accountRequest(`/api/auth/${authMode}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1487,10 +1594,11 @@ async function submitAuth(event) {
       showAuthStatus(data.error || "Account request failed.", "error");
       return;
     }
+    if (!data.token || !data.username || !data.saveData) throw new Error("Invalid login response");
     showAuthStatus("Success", "success");
-    showHomeAfterAuth(data.username, data.token, data.saveData);
+    showHomeAfterAuth(data.username, data.token, data.saveData, data.profileId);
   } catch {
-    showAuthStatus("Start the local server first, then try again.", "error");
+    showAuthStatus("Cannot reach the account server. Check your connection and try again.", "error");
   } finally {
     els.submitAuth.disabled = false;
   }
@@ -1504,13 +1612,13 @@ async function resumeAccountSession() {
   }
   state.authToken = token;
   try {
-    const response = await fetch("/api/auth/me", { headers: authHeaders() });
+    const response = await accountRequest("/api/auth/me", { headers: authHeaders() });
     const data = await response.json().catch(() => ({}));
-    if (state.isGuest) return;
-    if (!response.ok) throw new Error(data.error || "Session expired");
-    showHomeAfterAuth(data.username, token, data.saveData);
+    if (state.isGuest || state.authToken !== token) return;
+    if (!response.ok || !data.username || !data.saveData) throw new Error(data.error || "Session expired");
+    showHomeAfterAuth(data.username, token, data.saveData, data.profileId);
   } catch {
-    if (state.isGuest) return;
+    if (state.isGuest || state.authToken !== token) return;
     state.authToken = null;
     state.account = null;
     localStorage.removeItem("ironclad-td-token");
@@ -1519,53 +1627,129 @@ async function resumeAccountSession() {
   }
 }
 
+let cloud = null;
+function syncBadge(label, warning = false) {
+  const badge = document.querySelector("#syncBadge");
+  badge.textContent = label;
+  badge.classList.toggle("warning", warning);
+  const notice = document.getElementById("battleSync");
+  notice.hidden = !warning;
+  notice.textContent = warning ? label : "";
+}
+function storePending(c) {
+  try {
+    if (c.jobs.length) localStorage.setItem(c.key, JSON.stringify(c.jobs));
+    else localStorage.removeItem(c.key);
+    c.storageFull = false;
+  } catch {
+    c.storageFull = true;
+    syncBadge("Storage full · Keep game open", true);
+  }
+}
+function restoreCloud(username, data) {
+  // Legacy accounts keep their existing saves. New accounts get their own
+  // storage namespace even if a deleted username is registered again.
+  const key = state.profileId ? "td-outbox-id:" + state.profileId : "td-outbox:" + username.toLowerCase();
+  const revision = data.revision ?? 0;
+  let jobs = [];
+  try { jobs = JSON.parse(localStorage.getItem(key) || "[]"); } catch {}
+  if (!Array.isArray(jobs) || jobs.some(job => !job?.operation || !job.saveData || !Number.isSafeInteger(job.revision))) jobs = [];
+  if (jobs.length && jobs[0].operation === data.operation) jobs.shift();
+  const stale = jobs.length && jobs[0].revision !== revision;
+  if (stale) {
+    localStorage.setItem(key + ":backup:" + Date.now(), JSON.stringify(jobs));
+    jobs = [];
+    toast("Another device saved first. Loaded cloud progress and kept a local backup.");
+  }
+  cloud = { key, revision, jobs };
+  storePending(cloud);
+  applySaveData(jobs.at(-1)?.saveData || data);
+  syncBadge(stale ? "Cloud loaded · Backup kept" : jobs.length ? "Syncing…" : "Saved", stale);
+  if (jobs.length) queueMicrotask(syncAccountSave);
+}
 function queueAccountSave() {
-  if (!state.authToken) return;
+  if (!state.authToken || !cloud) return;
+  const c = cloud;
+  // Keep an immutable in-flight request and coalesce later changes.
+  const index = c.jobs[0]?.sent ? 1 : 0;
+  c.jobs[index] = { revision: c.revision + index, operation: uniqueOperationId(), saveData: JSON.parse(JSON.stringify(saveDataFromState())) };
+  storePending(c);
+  if (c.conflict) return;
+  if (!c.storageFull) syncBadge("Saving…");
   clearTimeout(accountSaveTimer);
   accountSaveTimer = setTimeout(syncAccountSave, 350);
 }
-
-async function syncAccountSave() {
-  if (!state.authToken) return;
-  try {
-    const response = await fetch("/api/auth/save", {
-      method: "POST",
-      signal: AbortSignal.timeout(5000),
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({ saveData: saveDataFromState() }),
-    });
-    if (response.status === 401) {
-      state.authToken = null;
-      localStorage.removeItem("ironclad-td-token");
-      toast("Account logged out. Login again.");
-      showAuthGate();
-    }
-  } catch {
-    // Keep local progress; the next save will try syncing again.
-  }
+function staleSave(c, expired = false) {
+  c.conflict = true;
+  syncBadge("Sync paused · Sign in again", true);
+  toast(expired ? "Session expired. Sign in again to sync your progress." :
+    "A newer save exists. Sign in again to load it. Local changes kept separately.");
 }
-
+async function syncAccountSave() {
+  const c = cloud;
+  if (!state.authToken || !c || c.conflict || !c.jobs.length) return;
+  if (c.busy) return c.busy;
+  c.busy = (async () => {
+    try {
+      while (c.jobs.length && c === cloud && state.authToken) {
+        const job = c.jobs[0];
+        job.sent = true;
+        storePending(c);
+        const response = await accountRequest("/api/auth/save", {
+          method: "POST", signal: globalThis.AbortSignal?.timeout?.(12000),
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          body: JSON.stringify(job),
+        });
+        if (c !== cloud) return;
+        if ([401,409].includes(response.status)) return staleSave(c, response.status === 401);
+        if (!response.ok) throw Error();
+        const { saveData } = await response.json();
+        if (c !== cloud) return;
+        if (saveData?.operation !== job.operation || saveData.revision !== c.revision + 1) throw Error();
+        c.jobs.shift();
+        c.revision++;
+        storePending(c);
+      }
+      if (c === cloud) syncBadge("Saved");
+    } catch {
+      if (c !== cloud) return;
+      syncBadge(c.storageFull ? "Unsaved · Keep game open" : "Saved locally · Retrying", true);
+      clearTimeout(accountSaveTimer);
+      accountSaveTimer = setTimeout(syncAccountSave, 8000);
+    }
+  })();
+  try { await c.busy; } finally { c.busy = null; }
+}
+async function checkCloud() {
+  const c = cloud;
+  if (!c || c.conflict || !state.authToken) return;
+  if (c.jobs.length) return syncAccountSave();
+  const revision = c.revision;
+  try {
+    const response = await accountRequest("/api/auth/heartbeat", { method: "POST", headers: authHeaders() });
+    if (c !== cloud) return;
+    if (response.status === 401) return staleSave(c, true);
+    if (!response.ok) throw Error();
+    const info = await response.json();
+    if (cloud !== c || c.revision !== revision || c.jobs.length) return;
+    if (info.revision > revision) {
+      if (state.screen !== "home" || multiplayer.room || document.querySelector(".modal.open") || ui("brief").open) return staleSave(c);
+      const remote = await accountRequest("/api/auth/me", { headers: authHeaders() });
+      const data = await remote.json();
+      if (!remote.ok || !data.saveData) throw Error();
+      if (cloud !== c || c.jobs.length || c.revision !== revision) return;
+      if (state.screen !== "home" || multiplayer.room || document.querySelector(".modal.open") || ui("brief").open) return staleSave(c);
+      restoreCloud(state.account, data.saveData);
+      renderHome();
+      toast("Progress updated from another device.");
+    } else syncBadge("Saved");
+  } catch { if (c === cloud && !c.conflict) syncBadge("Offline · Local copy", true); }
+}
 function startAccountHeartbeat() {
   clearInterval(accountHeartbeatTimer);
-  accountHeartbeatTimer = setInterval(async () => {
-    if (!state.authToken) return;
-    try {
-      const response = await fetch("/api/auth/heartbeat", {
-        method: "POST",
-        headers: authHeaders(),
-      });
-      if (response.status === 401) {
-        clearInterval(accountHeartbeatTimer);
-        state.authToken = null;
-        localStorage.removeItem("ironclad-td-token");
-        toast("Login expired.");
-        showAuthGate();
-      }
-    } catch {
-      // If the server briefly drops, keep the local game open.
-    }
-  }, 15000);
+  accountHeartbeatTimer = setInterval(checkCloud, 20000);
 }
+window.addEventListener("online", checkCloud);
 
 function addXp(amount) {
   state.xp += amount;
@@ -2006,7 +2190,7 @@ function mobBaselineStats(baseMonster) {
   const ease = stageEase(stage);
   const stagePressure = 1 + Math.min(0.08, Math.max(0, (stage - 1) * 0.006));
   const stageCountScale = stage === 15 ? 0.92 : 1;
-  const hp = Math.round(baseMobHpForStage(stage) * stagePressure * m.hp * 0.78 * stageCountScale * GLOBAL_STAGE_DIFFICULTY.hp * ease.hp);
+  const hp = Math.round(baseMobHpForStage(stage) * stagePressure * m.hp * 0.78 * stageCountScale * GLOBAL_STAGE_DIFFICULTY.hp * ease.hp * campaign.chapter(stage).hp);
   const speed = Math.round((37 + stage * 0.85) * 1.08 * (1 + (m.speed - 1) * 0.7) * GLOBAL_STAGE_DIFFICULTY.speed * ease.speed);
   const bounty = Math.max(1, Math.round((9 + Math.floor(stage * 1.5)) * m.reward));
   const damage = Math.max(1, Math.round(m.damage * 0.75));
@@ -2015,22 +2199,9 @@ function mobBaselineStats(baseMonster) {
 }
 
 function bossIndexStats(stageNumber) {
-  const level = levelData[stageNumber - 1];
-  const stage = level?.id || stageNumber;
-  const ease = stageEase(stage);
-  const baseHp = baseMobHpForStage(stage);
-  const waves = level?.waves || 1;
-  const waveHpScale = waveHealthScale(stage, waves, waves);
-  const speed = (37 + stage * 0.85 + 16 + stage * 0.7) * 1.08 * GLOBAL_STAGE_DIFFICULTY.speed * ease.speed;
-  const stagePressure = 1 + Math.min(0.08, Math.max(0, (stage - 1) * 0.006));
-  const stageBossScale = 4.2 + stage * 0.18;
-  const hp = baseHp * waveHpScale * (7.5 + stage * 0.48) * stagePressure * stageBossScale * 1.8 * lateStageBossHpScale(stage) * earlyStagePressure(stage).bossHp * GLOBAL_STAGE_DIFFICULTY.hp;
-  return {
-    hp: Math.round(hp),
-    speed: Math.round(speed * 0.56),
-    damage: 5 + Math.floor(stage / 5),
-    bounty: (10 + Math.floor(stage * 1.5)) * 15 * 3,
-  };
+  const level=levelData[stageNumber-1];
+  const boss=campaign.wavePlan(level,level.waves,1).at(-1);
+  return {hp:Math.ceil(boss.hp),speed:Math.round(boss.speed),bounty:boss.reward*3};
 }
 
 function mobCardMarkup(monster, found) {
@@ -2136,6 +2307,8 @@ function renderMobIndex() {
 }
 
 function renderHome() {
+  const day=missionDay();
+  els.openDailyRewards.classList.toggle("has-claim",dailyMissions.some(([id,,n])=>day[id]>=n&&!day.claimed.includes(id)));
   refreshDailyStreak();
   const nextXp = state.playerLevel * 120;
   els.playerLevel.textContent = state.playerLevel;
@@ -2218,7 +2391,6 @@ function renderHome() {
       <div class="tower-effects" style="display:grid">
         ${towerEffectMarkup(tower, stats)}
       </div>
-      <p class="tower-description" style="display:block">${tower.description}</p>
     `;
     const actions = document.createElement("div");
     actions.className = "tower-actions";
@@ -2305,12 +2477,100 @@ function exchangeCurrency() {
   renderHome();
 }
 
+function formatTime(seconds) {
+  return Math.floor(seconds/60)+"m "+String(seconds%60).padStart(2,"0")+"s";
+}
+function updateVoteClock() {
+  const room=multiplayer.room, clock=ui("voteClock");
+  clock.hidden=!room?.voting;
+  if(clock.hidden)return;
+  const left=Math.max(0,Math.ceil((room.voteEnds-performance.now())/1000));
+  const waiting=room.players.filter(p=>!p.vote).map(p=>"P"+p.slot).join(", ");
+  clock.textContent=left+"s  ·  Waiting for "+waiting+"  ·  Ties and empty votes go to a draw";
+}
+setInterval(()=>{if(multiplayer.room?.voting)updateVoteClock();},250);
+function endlessCard(voting,maxStage){
+  const card=document.createElement("article"), locked=maxStage<4;
+  const week=currentWeek(), modifier=campaign.weeklyRules[week%3];
+  const picked=voting && myPlayer()?.vote===16;
+  const voters=voting?multiplayer.room.players.filter(p=>p.vote===16):[];
+  card.className="level-card survival"+(locked?" locked":"")+(picked?" my-vote":"");
+  card.innerHTML=`<div class="level-card-main">
+    <div class="stageScene"><strong>∞</strong><span>Best · ${state.endlessBest} waves</span></div>
+    <h3>Endless</h3><div class="intel-tag">Boss every 10 waves</div>
+    <div class="weekly">This week · ${modifier}</div>
+    <p>${["Speed +8%","Enemy HP +15%","Start with 180 extra coins"][week%3]}</p>
+    <p>${locked?"Clear Stage 3 to unlock":"Earn rewards for every wave cleared."}</p>
+    </div><button class="level-action"></button>`;
+  const b=card.querySelector("button");
+  b.disabled=locked;
+  b.textContent=locked?"Locked":voting?(picked?"Voted ✓":"Vote")+(voters.length?" · "+voters.map(p=>"P"+p.slot).join(", "):""):"Play Endless";
+  b.onclick=()=>voting?chooseMultiplayerStage(16):startLevel(1,{endless:true});
+  return card;
+}
+function stageDetail(level) {
+  const chapter=campaign.chapter(level.id), payout=campaign.payout(level,level.waves,true);
+  const power=campaign.powers[chapter.power];
+  const best=Number(state.bestTimes[level.id]);
+  const wp=campaign.wavePlan(level,level.waves,1);
+  const bosses=wp.find(m=>m.boss);
+  const foes=[...new Set(wp.filter(m=>m.monster).map(m=>m.monster.name))];
+  const loadout=activeLoadout().map(id=>towerById(id).name+" Lv "+towerMetaLevel(id)).join(" · ");
+  const scale=campaign.campaignLevel(level,{losses:multiplayer.choosingMap?0:state.attempts[level.id]});
+  briefing("Stage "+level.id+" · "+level.waves+" waves",chapter.name,
+    `<div class="stageBrief"><strong>${level.boss.name} · ${power[0]}</strong><br>${power[1]}
+    <p>${multiplayer.choosingMap?"Solo baseline": "Boss"} · ${Math.ceil(bosses.hp*(1-scale.aid))} HP · ${scale.startCoins} starting coins</p>
+    <b>Enemy preview</b><p>${foes.join(" · ")}</p>
+    <b>Equipped towers</b><p>${loadout}</p>
+    <b>Clear rewards</b><p>${payout.gems} gems · ${payout.coins} coins · ${payout.xp} XP</p>
+    <p>Loss rewards increase each wave, up to 80% on wave ${level.waves}. Keep all base HP for three stars and at least half for two.</p>
+    ${best?"Best clear · "+formatTime(best):""}</div>`,"Got it",()=>{},"");
+}
+
+function starProgress() {
+  const total=levelData.reduce((sum,level)=>sum+Math.max(0,Math.min(3,Math.floor(Number(state.stageStars[level.id])||0))),0);
+  const goals=[[3,15],[9,30],[18,50],[30,80],[45,150]].map(([stars,gems])=>({
+    stars,gems,claimed:state.starClaims.includes(stars),earned:total>=stars
+  }));
+  const ready=goals.filter(g=>g.earned && !g.claimed);
+  return {total,goals,ready,amount:ready.reduce((sum,g)=>sum+g.gems,0)};
+}
+
+function showStarRewards() {
+  const {total,goals,amount}=starProgress();
+  const rows=goals.map(g=>`<div class="milestone ${g.earned?"earned":""}">
+    <strong>★ ${g.stars}</strong><span>${g.gems} gems</span>
+    <b>${g.claimed?"Claimed":g.earned?"Ready":(g.stars-total)+" to go"}</b></div>`).join("");
+  briefing("Campaign · "+total+" / 45 ★","Star rewards",
+    "<p>Your best rating on each stage counts. Finish with full base health for three stars or at least half for two.</p>"+rows,
+    amount?"Collect "+amount+" gems":"Done",()=>{
+      if(!amount||!guestCurrent())return;
+      const claim=starProgress();
+      if(!claim.amount)return;
+      state.starClaims.push(...claim.ready.map(g=>g.stars));
+      state.gems+=claim.amount;
+      save();renderHome();sound.coins();
+      toast("+"+claim.amount+" gems","reward");
+    },amount?"Back":"");
+}
+
 function renderLevelList() {
+  updateVoteClock();
   const multiplayerMapPick = multiplayer.choosingMap && multiplayer.room;
-  const isHost = multiplayerMapPick && multiplayer.room.hostId === multiplayer.socket?.id;
+  const voters = multiplayerMapPick ? multiplayer.room.players : [];
+  const scroll = els.levelModal.querySelector(".panel") || els.levelList;
+  const top = scroll.scrollTop, listTop = els.levelList.scrollTop;
   const maxStage = multiplayerMapPick ? multiplayer.room.maxStage : highestUnlockedStage();
 
-  els.levelTitle.textContent = multiplayerMapPick ? `Choose Co-op Map: Stage 1-${maxStage}` : "Levels";
+  els.levelTitle.textContent = multiplayerMapPick ? `Vote for a stage · ${voters.filter(p => p.vote).length}/${voters.length} voted` : "Campaign";
+  const vault=document.getElementById("starVault");
+  vault.hidden=Boolean(multiplayerMapPick);
+  if(!multiplayerMapPick){
+    const progress=starProgress();
+    vault.textContent="★ "+progress.total+" / 45 · "+(progress.amount?"Collect":"Rewards");
+    vault.classList.toggle("primary",Boolean(progress.amount));
+    vault.onclick=showStarRewards;
+  }
   els.returnToMultiplayer.hidden = !multiplayerMapPick;
   els.levelModal.classList.toggle("multiplayer-map-picker", Boolean(multiplayerMapPick));
   els.levelList.innerHTML = "";
@@ -2321,26 +2581,55 @@ function renderLevelList() {
     const locked = multiplayerMapPick ? multiplayerLocked : soloLocked;
     const card = document.createElement("article");
     card.className = `level-card ${locked ? "locked" : ""}`;
+    if (multiplayerMapPick) {
+      card.classList.toggle("my-vote", myPlayer()?.vote === level.id);
+      card.style.setProperty("--stage-art", `url("./assets/stage-maps-v3/stage-${String(level.id).padStart(2,"0")}.webp?v=${STAGE_BACKGROUND_VERSION}")`);
+    }
     const earnedStars = Math.max(0, Math.min(3, Number(state.stageStars[level.id]) || 0));
+    const info=campaign.chapter(level.id), rewards=campaign.payout(level,level.waves,true);
+    const best=Number(state.bestTimes[level.id]);
+    const img=mobPortraitDataUrl("b:"+level.boss.name,null,level.boss);
+    const aid=multiplayerMapPick?0:campaign.campaignLevel(level,{losses:state.attempts[level.id]}).aid;
     card.innerHTML = `
       <div class="level-card-main">
-        <h3>${level.name}</h3>
-        <div class="stage-stars" aria-label="${earnedStars} of 3 stars">
-          ${[1, 2, 3].map((star) => `<span class="${star <= earnedStars ? "earned" : ""}">★</span>`).join("")}
+        <div class="stageScene" style="background-image:linear-gradient(0deg,#0c1825ec,transparent 80%),url('./assets/stage-maps-v3/stage-${String(level.id).padStart(2,"0")}.webp?v=${STAGE_BACKGROUND_VERSION}')">
+          <img alt="" src="${img}"><span>Stage ${level.id}</span>
+          <div class="stage-stars" aria-label="${earnedStars} of 3 stars">
+          ${[1,2,3].map(n=>'<span class="'+(earnedStars>=n?"earned":"")+'">★</span>').join("")}</div>
         </div>
-        <div class="level-meta">
-          <span class="chip">${level.waves} waves</span>
-          <span class="chip">Base Health ${level.baseHp}</span>
-        </div>
-        <p>Max reward: ${level.rewardGems} gems, ${level.rewardXp} XP</p>
+        <h3>${info.name}</h3>
+        <div class="intel-tag">${level.waves} waves · ${level.paths.length} lane${level.paths.length===1?"":"s"} · ${level.baseHp} HP</div>
+        <div class="stageBoss">${level.boss.name} · ${campaign.powers[info.power][0]}</div>
+        <p>Suggested Lv ${info.recommended}${best?" · Best "+formatTime(best):""}${aid?" · Enemy HP −"+Math.round(aid*100)+"%":""}</p>
+        <p class="clearPay">${rewards.gems} gems · ${rewards.coins} coins · ${rewards.xp} XP</p>
       </div>
     `;
+    const inspect=document.createElement("button");
+    inspect.className="intelLink";
+    inspect.textContent="Stage intel";
+    inspect.setAttribute("aria-label","Stage "+level.id+" intel");
+    inspect.onclick=()=>stageDetail(level);
+    card.append(inspect);
     const btn = document.createElement("button");
     btn.className = "level-action";
 
     if (multiplayerMapPick) {
-      btn.textContent = !isHost ? "Host Only" : locked ? "Locked" : "Start Co-op";
-      btn.disabled = !isHost || locked;
+      const picked = myPlayer()?.vote === level.id;
+      const votes = voters.filter(p => p.vote === level.id);
+      const count = votes.length;
+      const tally = document.createElement("div");
+      tally.className = "stage-votes";
+      for (const voter of votes) {
+        const tag = playerTag(voter);
+        tag.textContent = "P" + voter.slot;
+        tag.title = voter.name;
+        tally.append(tag);
+      }
+      card.append(tally);
+      btn.textContent = locked ? "Locked" : (picked ? "Voted ✓" : "Vote") + (count ? " · " + count : "");
+      btn.classList.toggle("voted", picked);
+      btn.setAttribute("aria-pressed", String(picked));
+      btn.disabled = locked;
       btn.onclick = () => chooseMultiplayerStage(level.id);
     } else {
       btn.textContent = locked ? "Locked" : state.clearedStages.has(level.id) ? "Replay" : "Play";
@@ -2350,7 +2639,10 @@ function renderLevelList() {
 
     card.append(btn);
     els.levelList.append(card);
+    if(level.id===(maxStage>=4?1:3))els.levelList.append(endlessCard(multiplayerMapPick,maxStage));
   });
+  scroll.scrollTop = top;
+  els.levelList.scrollTop = listTop;
 }
 
 function renderRoomInfo() {
@@ -2358,16 +2650,15 @@ function renderRoomInfo() {
   if (!multiplayer.room) {
     els.roomInfo.textContent = "Create a code or enter a friend's code to start a co-op room.";
     els.chooseMultiplayerMap.disabled = true;
-    els.chooseMultiplayerMap.textContent = "Start";
+    els.chooseMultiplayerMap.textContent = "Ready";
     els.leaveRoom.disabled = true;
     return;
   }
 
-  const isHost = multiplayer.room.hostId === multiplayer.socket?.id;
   const escapeText = (value) => String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
   const players = multiplayer.room.players.map((player) => {
     const you = player.id === multiplayer.socket?.id ? '<span class="room-player-tag">You</span>' : "";
-    const host = player.id === multiplayer.room.hostId ? '<span class="room-player-tag host">Host</span>' : "";
+    const ready = player.ready ? '<span class="room-player-tag ready">Ready ✓</span>' : "";
     const reconnecting = player.connected === false ? '<span class="room-player-offline">Reconnecting</span>' : "";
     const loadout = (player.loadout || []).map((id) => towerById(id)).filter(Boolean).map((tower) => `
       <div class="room-tower" title="${escapeText(tower.name)}">
@@ -2377,7 +2668,7 @@ function renderRoomInfo() {
     return `
       <div class="room-player">
         <div class="room-player-details">
-          <div class="room-player-heading"><strong>${escapeText(player.name)}</strong>${you}${host}</div>
+          <div class="room-player-heading"><strong style="color:${squadColors[player.slot - 1]}">P${player.slot} · ${escapeText(player.name)}</strong>${you}${ready}</div>
           <div class="room-player-stage">Stage ${Number(player.highestStage) || 1} ${reconnecting}</div>
         </div>
         <div class="room-loadout" aria-label="${escapeText(player.name)}'s equipped towers">
@@ -2392,8 +2683,9 @@ function renderRoomInfo() {
     <div class="room-roster">${players.join("")}</div>
   `;
   const roomCanStart = multiplayer.room.players.length >= MIN_PLAYERS_TO_START;
-  els.chooseMultiplayerMap.disabled = !isHost || !roomCanStart;
-  els.chooseMultiplayerMap.textContent = isHost ? (roomCanStart ? "Start" : "Waiting for teammate") : "Waiting for host";
+  els.chooseMultiplayerMap.disabled = !roomCanStart || !multiplayer.socket?.connected;
+  els.chooseMultiplayerMap.textContent = !roomCanStart ? "Waiting for teammate" : multiplayer.room.voting ? "Vote for stage" : myPlayer()?.ready ? "Unready" : "Ready";
+  els.roomInfo.insertAdjacentHTML("beforeend", '<p class="ready-tip">When everyone is ready, vote for a shared stage. Ties are drawn at random.</p>');
   els.leaveRoom.disabled = false;
 }
 
@@ -2422,7 +2714,18 @@ function setupMultiplayer() {
     return;
   }
 
-  multiplayer.socket = io();
+  // The packaged app runs at capacitor://localhost. Use the same remote
+  // server as accounts and connect directly over secure WebSocket.
+  multiplayer.socket = accountOrigin
+    ? io(accountOrigin, { transports: ["websocket"], timeout: 60000 })
+    : io();
+  if (accountOrigin) {
+    setConnectionStatus("Connecting…", false);
+    multiplayer.socket.on("connect_error", () => setConnectionStatus("Retrying…", false));
+    window.addEventListener("online", () => {
+      if (!multiplayer.socket.connected) multiplayer.socket.connect();
+    });
+  }
 
   multiplayer.socket.on("connect", () => {
     setConnectionStatus("Online", true);
@@ -2458,8 +2761,16 @@ function setupMultiplayer() {
 
   multiplayer.socket.on("room:update", (room) => {
     multiplayer.room = room;
+    if(room.voting)room.voteEnds=performance.now()+room.voteMs;
+    if (multiplayer.active) { teamKey(); updateHud(); return; }
     renderRoomInfo();
-    if (multiplayer.choosingMap) renderLevelList();
+    if (room.voting) openMultiplayerMapPicker();
+    else if (multiplayer.choosingMap) {
+      if(ui("brief").open)ui("brief").close();
+      multiplayer.choosingMap = false;
+      closeModal(els.levelModal);
+      openMultiplayerLobby();
+    }
   });
 
   multiplayer.socket.on("room:error", (message) => {
@@ -2486,6 +2797,7 @@ function setupMultiplayer() {
     if (game?.towers) syncPlacedTowersFromGame(game.towers);
     if (game?.lastSnapshot && !isSimulationOwner()) applyMobSnapshot(game.lastSnapshot);
     if (Array.isArray(discoveries)) discoveries.forEach(recordMobDiscovery);
+    teamKey();
     toast("Reconnected to multiplayer");
     renderRoomInfo();
     updateHud();
@@ -2502,10 +2814,12 @@ function setupMultiplayer() {
   });
 
   multiplayer.socket.on("game:start", (game) => {
+    if(ui("brief").open)ui("brief").close();
     multiplayer.choosingMap = false;
     multiplayer.active = true;
     multiplayer.simOwnerId = game.simOwnerId || multiplayer.room?.hostId || multiplayer.socket.id;
     if (startLevel(game.stageId, { multiplayer: true, game })) {
+      toast(`${game.endless?"Endless":"Stage "+game.stageId} · ${!game.voteCount?"Random map":game.tie?"Tie decided by draw":game.voteCount+" votes"}`);
       closeModal(els.multiplayerModal);
       closeModal(els.levelModal);
       closeModal(els.modeModal);
@@ -2525,7 +2839,7 @@ function setupMultiplayer() {
 
     state.placed.push({
       ...tower,
-      uid: placed.uid,
+      uid: placed.uid, slot: placed.slot, meta: placed.meta, mode: placed.mode,
       ownerId: placed.ownerId,
       x: placed.x,
       y: placed.y,
@@ -2543,6 +2857,11 @@ function setupMultiplayer() {
     }
 
     updateHud();
+  });
+
+  multiplayer.socket.on("tower:target", ({ uid, mode }) => {
+    const tower = state.placed.find(t => t.uid === uid);
+    if (tower) { tower.mode = mode; tower.target = null; updateSelectedInfo(); }
   });
 
   multiplayer.socket.on("tower:upgraded", ({ uid }) => {
@@ -2585,6 +2904,7 @@ function setupMultiplayer() {
     const remoteMobs = snapshot.mobs || [];
     const remoteSpawns = snapshot.spawns || [];
 
+    if (snapshot.wave >= state.wave) clearTimeout(multiplayer.waveStartTimer);
     state.baseHp = snapshot.baseHp;
     if (!state.runningWave || snapshot.wave >= state.wave) state.wave = snapshot.wave;
     state.lastMobSyncAt = performance.now();
@@ -2596,9 +2916,11 @@ function setupMultiplayer() {
     mergeRemoteSoldiers(snapshot.soldiers || [], snapshot.simTime);
     mergeRemoteShots(snapshot.shots || []);
     if (Array.isArray(snapshot.towerStates)) {
-      const cooldowns = new Map(snapshot.towerStates.map((tower) => [tower.uid, tower.cooldown]));
+      const cooldowns = new Map(snapshot.towerStates.map((tower) => [tower.uid, tower]));
       state.placed.forEach((tower) => {
-        if (Number.isFinite(cooldowns.get(tower.uid))) tower.cooldown = cooldowns.get(tower.uid);
+        const remote=cooldowns.get(tower.uid);
+        if (Number.isFinite(remote?.cooldown)) tower.cooldown=remote.cooldown;
+        tower.stun=remote?.stun||0;
       });
     }
     state.kills = snapshot.kills;
@@ -2617,7 +2939,8 @@ function setupMultiplayer() {
     updateHud();
   });
 
-  multiplayer.socket.on("game:result", ({ result }) => {
+  multiplayer.socket.on("game:result", ({ result, stats }) => {
+    if (stats) state.stats = stats;
     if (state.levelEnded) return;
     if (result === "won") winLevel();
     else if (result === "lost") loseLevel();
@@ -2683,6 +3006,7 @@ function reconnectMultiplayerRoom() {
     reconnectToken: multiplayer.reconnectToken,
     loadout: activeLoadout(),
     highestStage: highestUnlockedStage(),
+    towerLevels: state.towerLevels,
   });
 }
 
@@ -2708,15 +3032,14 @@ function createMultiplayerRoom() {
   if (!multiplayer.socket?.connected) {
     if (els.roomInfo) {
       els.roomInfo.innerHTML = `
-        <div>Cannot create a code from this page.</div>
-        <div>Reconnect to the game server and try again.</div>
+        <div>Waiting for the multiplayer server.</div>
+        <div>Try again when the status shows Online.</div>
       `;
     }
     return toast("Not connected to the game server");
   }
   multiplayer.socket.emit("room:create", {
     username: state.account || "Player",
-    stageId: state.currentLevel?.id || 1,
     loadout: activeLoadout(),
     highestStage: highestUnlockedStage(),
     towerLevels: state.towerLevels,
@@ -2725,11 +3048,11 @@ function createMultiplayerRoom() {
 
 function joinMultiplayerRoom(event) {
   event.preventDefault();
-  if (!multiplayer.socket?.connected) return toast("Start the server first");
+  if (!multiplayer.socket?.connected) return toast("Wait for Online, then try joining again.");
 
   const code = els.roomCodeInput.value.trim().toUpperCase();
   if (!code) return showRoomError("Enter a room code.");
-  if (code.length < 5) return showRoomError("Invalid code. Enter the full 5-letter code.");
+  if (code.length < 5) return showRoomError("Invalid code. Enter the full 5-character code.");
 
   if (els.roomInfo) {
     els.roomInfo.innerHTML = `<div>Checking code <b>${code}</b>...</div>`;
@@ -2740,6 +3063,7 @@ function joinMultiplayerRoom(event) {
     username: state.account || "Player",
     loadout: activeLoadout(),
     highestStage: highestUnlockedStage(),
+    towerLevels: state.towerLevels,
   });
 }
 
@@ -2812,6 +3136,9 @@ function addToLoadout(id) {
 }
 
 function removeFromLoadout(id) {
+  if (state.loadout.length === 1 && state.loadout.includes(id)) {
+    return toast("Keep one tower equipped. Equip another before removing this one.");
+  }
   state.loadout = state.loadout.filter((towerId) => towerId !== id);
   sound.sell();
   save();
@@ -2832,6 +3159,14 @@ function highestUnlockedStage() {
 }
 
 function switchScreen(screen) {
+  if (screen !== "game") {
+    checkpointLoadout = null;
+    cancelPlan();
+    clearTouchPreview();
+    pausedSolo = coaching = false;
+    if (ui("brief").open) ui("brief").close();
+  }
+  if (screen !== "game" && els.exitMatch.open) els.exitMatch.close("stay");
   state.screen = screen;
   els.home.classList.toggle("active", screen === "home");
   els.game.classList.toggle("active", screen === "game");
@@ -2857,6 +3192,9 @@ function updateSupportHum() {
 }
 
 function renderSettings() {
+  const signedIn = Boolean(state.authToken && state.account && !state.isGuest);
+  ui("deleteAccount").hidden = !signedIn;
+  ui("settingsUsername").textContent = signedIn ? state.account : "Guest";
   const sfxOn = sound.isEnabled();
   const musicOn = music.isEnabled();
   els.toggleSfx.classList.toggle("on", sfxOn);
@@ -2987,7 +3325,7 @@ function openMultiplayerLobby() {
 
 function openMultiplayerMapPicker() {
   if (!multiplayer.room) return toast("Create or join a room first");
-  if (multiplayer.room.hostId !== multiplayer.socket?.id) return toast("Only the host can choose the map");
+  if (!multiplayer.room.voting) return;
   multiplayer.choosingMap = true;
   closeModal(els.multiplayerModal);
   renderLevelList();
@@ -2996,7 +3334,7 @@ function openMultiplayerMapPicker() {
 
 function chooseMultiplayerStage(id) {
   if (!multiplayer.socket?.connected || !multiplayer.room) return toast("Create or join a room first");
-  multiplayer.socket.emit("room:startStage", { stageId: id });
+  multiplayer.socket.emit("room:vote", { stageId: id });
 }
 
 function syncPlacedTowersFromGame(gameTowers = []) {
@@ -3007,7 +3345,7 @@ function syncPlacedTowersFromGame(gameTowers = []) {
     const existing = existingByUid.get(placed.uid);
     return [{
       ...tower,
-      uid: placed.uid,
+      uid: placed.uid, slot: placed.slot, meta: placed.meta, mode: placed.mode,
       ownerId: placed.ownerId,
       x: placed.x,
       y: placed.y,
@@ -3025,13 +3363,14 @@ function syncPlacedTowersFromGame(gameTowers = []) {
 
 function startLevel(id, options = {}) {
   if (!state.loadout.length) {
-    state.loadout = activeLoadout();
-  }
-  if (!state.loadout.length) {
     toast("Equip at least one tower");
     return false;
   }
-  const level = levelData[id - 1];
+  const raw = levelData[id - 1];
+  const endless=Boolean(options.endless || options.game?.endless || options.checkpoint?.endless);
+  const week=options.game?.week ?? options.checkpoint?.week ?? currentWeek();
+  if(endless && !options.multiplayer && !stageIsUnlocked(4))return false;
+  const level=raw && campaign.campaignLevel(raw,{endless,week,losses:options.multiplayer?0:state.attempts[id]});
   if (!level) {
     toast("Map not found");
     return false;
@@ -3041,7 +3380,14 @@ function startLevel(id, options = {}) {
     return false;
   }
   multiplayer.active = Boolean(options.multiplayer);
+  checkpointLoadout = options.checkpoint?.loadout || null;
+  pausedSolo = false;
+  autoDelay = 0;
+  cancelPlan();
+  coaching = !endless && !options.multiplayer && id === 1 && !options.checkpoint && localStorage.getItem(profileKey("tutorial")) !== "done";
   clearTimeout(multiplayer.waveStartTimer);
+  clearTouchPreview();
+  state.stats = IroncladSimulationRules.newStats();
   state.currentLevel = level;
   state.coins = level.startCoins;
   state.baseHp = options.game?.baseHp ?? level.baseHp;
@@ -3067,27 +3413,30 @@ function startLevel(id, options = {}) {
   state.selectedPlaced = null;
   state.selectedTowerType = null;
   state.volcanoFx = { timer: 26 + Math.random() * 10, blobs: [], pools: [], flash: 0 };
-  state.gameSpeed = 1;
+  state.gameSpeed = !options.multiplayer && localStorage.getItem("td-speed") === "2" ? 2 : 1;
   if (els.speedToggle) {
-    els.speedToggle.textContent = "Speed: x1";
+    els.speedToggle.textContent = `Speed: x${state.gameSpeed}`;
     els.speedToggle.disabled = Boolean(options.multiplayer);
   }
   if (options.game?.towers?.length) {
     syncPlacedTowersFromGame(options.game.towers);
   }
-  els.gameTitle.textContent = level.name;
+  els.gameTitle.textContent = endless?"Endless":level.name;
   renderBattleLoadout();
   updateHud();
   closeModal(els.levelModal);
   closeModal(els.multiplayerModal);
   closeModal(els.modeModal);
   switchScreen("game");
+  teamKey();
+  state.checkpointReady=Boolean(options.checkpoint);
+  if (!options.checkpoint) checkpoint();
   return true;
 }
 
 function renderBattleLoadout() {
   els.battleLoadout.innerHTML = "";
-  state.loadout.forEach((id) => {
+  activeLoadout().forEach((id) => {
     const tower = towerById(id);
     if (!tower) return;
     const btn = document.createElement("button");
@@ -3101,24 +3450,27 @@ function renderBattleLoadout() {
       </span>`;
     btn.onclick = () => {
       resetSellConfirmation();
+      cancelPlan();
       state.selectedTowerType = state.selectedTowerType === id ? null : id;
       state.selectedPlaced = null;
       state.previewX = null;
       state.previewY = null;
       renderBattleLoadout();
-      updateSelectedInfo();
+      updateHud();
     };
     els.battleLoadout.append(btn);
   });
 }
 
 function updateHud() {
+  if (!state.currentLevel) return;
+  battleControls();
   els.coins.textContent = Math.floor(state.coins);
   els.baseHp.textContent = Math.max(0, state.baseHp);
   els.kills.textContent = state.kills;
   els.towerCount.textContent = `${ownPlacedTowers().length} / ${towerLimit()}`;
   const pending = state.pendingWaveStart || state.awaitingRemoteWave ? " starting" : "";
-  els.waveText.textContent = `Wave ${state.wave}${pending} / ${state.currentLevel?.waves || 0}`;
+  els.waveText.textContent = `Wave ${state.wave}${pending} / ${state.currentLevel.endless?"∞":state.currentLevel.waves}`;
   els.startWave.disabled = state.pendingWaveStart || state.awaitingRemoteWave || state.runningWave || state.wave >= state.currentLevel.waves;
   updateBossBar();
   updateSelectedInfo();
@@ -3144,6 +3496,7 @@ function updateBossBar() {
   const now = performance.now();
   const isNew = !previous || previous.key !== key;
   els.bossName.textContent = boss.bossName || "Boss";
+  els.bossBar.querySelector(".boss-identity small").textContent=boss.effect || campaign.powers[boss.power]?.[0] || "Boss";
   els.bossHpCurrent.textContent = String(hp);
   els.bossHpMax.textContent = String(maxHp);
   const percentage = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
@@ -3154,14 +3507,14 @@ function updateBossBar() {
   els.bossBar.classList.toggle("critical", percentage <= 25);
   els.bossBar.classList.add("show");
   let lastHit = previous?.lastHit || 0;
-  if (isNew && !reducedMotion.matches) {
+  if (isNew && !reducedFx && !reducedMotion.matches) {
     els.bossName.getAnimations().forEach(a => a.cancel());
     els.bossName.animate([
       { opacity: 0, transform: "translateY(8px) scale(.9)", letterSpacing: ".16em" },
       { opacity: 1, transform: "translateY(-2px) scale(1.03)", offset: .7 },
       { opacity: 1, transform: "none", letterSpacing: ".035em" },
     ], { duration: 650, easing: "cubic-bezier(.2,.8,.2,1)" });
-  } else if (!isNew && hp < previous.hp && now - lastHit > 180 && !reducedMotion.matches) {
+  } else if (!isNew && hp < previous.hp && now - lastHit > 180 && !reducedFx && !reducedMotion.matches) {
     lastHit = now;
     els.bossHpCurrent.getAnimations().forEach(a => a.cancel());
     els.bossHpCurrent.animate([
@@ -3173,6 +3526,9 @@ function updateBossBar() {
 }
 
 function updateSelectedInfo() {
+  const currentTower = state.selectedPlaced;
+  ui("priority").hidden = !currentTower || ["support", "income", "summon"].includes(currentTower.kind);
+  if (currentTower) ui("targetMode").value = currentTower.mode || "First";
   const accentTower = state.selectedPlaced || (state.selectedTowerType ? towerById(state.selectedTowerType) : null);
   els.selectedInfo.style.setProperty("--tc", accentTower ? accentTower.color : "#3b4651");
   els.selectedInfo.classList.toggle("has-selection", Boolean(accentTower));
@@ -3369,7 +3725,7 @@ function levelUpTower(id) {
 }
 
 function towerStatsAtLevel(tower, level) {
-  return IroncladSimulationRules.towerStatsAtLevel(tower, level, towerMetaLevel(tower.id));
+  return IroncladSimulationRules.towerStatsAtLevel(tower, level, tower.meta ?? towerMetaLevel(tower.id));
 }
 
 function formatStat(value) {
@@ -3471,6 +3827,8 @@ function waveHealthScale(stage, wave, totalWaves, tier = null) {
 }
 
 function beginWave() {
+  if (state.levelEnded || state.runningWave || state.pendingWaveStart || state.awaitingRemoteWave) return;
+  autoDelay = 0;
   sound.wave();
   if (isMultiplayerGame()) {
     if (!multiplayer.socket?.connected) return toast("Waiting to reconnect to the game server");
@@ -3484,6 +3842,7 @@ function beginWave() {
 function scheduleMultiplayerWaveStart(wave, startsAt) {
   if (state.startedWaves.has(wave) && (state.runningWave || state.pendingWaveStart || state.awaitingRemoteWave)) return;
   clearTimeout(multiplayer.waveStartTimer);
+  if (ui("brief").open) ui("brief").close();
   state.pendingWaveStart = true;
   state.awaitingRemoteWave = false;
   state.wave = wave;
@@ -3492,9 +3851,9 @@ function scheduleMultiplayerWaveStart(wave, startsAt) {
   toast(`Wave ${wave} starting`);
   updateHud();
 
-  const delay = Math.max(0, Number(startsAt) - Date.now());
+  const delay = Math.min(1000, Math.max(0, Number(startsAt) - Date.now()));
   multiplayer.waveStartTimer = setTimeout(() => {
-    if (state.runningWave && state.wave === wave) return;
+    if (state.levelEnded || !multiplayer.active || state.wave !== wave || state.runningWave) return;
     state.pendingWaveStart = false;
     if (isSimulationOwner()) {
       beginLocalWave(wave);
@@ -3513,13 +3872,14 @@ function scheduleMultiplayerWaveStart(wave, startsAt) {
 function beginLocalWave(nextWave = state.wave + 1) {
   if (state.runningWave || state.wave >= state.currentLevel.waves) return;
   if (state.startedWaves.has(nextWave)) return;
+  if (!multiplayer.active) checkpoint();
   state.pendingWaveStart = false;
   state.awaitingRemoteWave = false;
   state.startedWaves.add(nextWave);
   state.wave = nextWave;
   state.runningWave = true;
-  state.spawns.push(...IroncladSimulationRules.createWaveSpawns(state.currentLevel, state.wave, multiplayerPlayerCount(), monsterForSpawn));
-  if (state.wave === state.currentLevel.waves) {
+  state.spawns.push(...campaign.wavePlan(state.currentLevel,state.wave,multiplayerPlayerCount()));
+  if (campaign.bossWave(state.currentLevel,state.wave)) {
     const boss = state.currentLevel.boss;
     const bossLane = longestPathIndex(state.currentLevel.paths);
     const bossMessage = state.currentLevel.paths.length > 1
@@ -3562,7 +3922,7 @@ function spawnMob(spawn) {
     shockTimer: 0,
     shockColor: "#65ffe4",
     voidTimer: 0,
-    boss: spawn.boss,
+    elite:spawn.elite, power:spawn.power, boss: spawn.boss,
     heavy: spawn.heavy,
     monsterName: monster?.name,
     monsterColor: monster?.color,
@@ -3590,12 +3950,14 @@ function update(dt) {
     return;
   }
 
+  if (state.runningWave) state.stats.seconds += dt;
   updateVolcanoFx(dt);
   state.shakeT = Math.max(0, (state.shakeT || 0) - dt);
   for (const spawn of state.spawns) spawn.t -= dt;
   const ready = state.spawns.filter((spawn) => spawn.t <= 0);
   state.spawns = state.spawns.filter((spawn) => spawn.t > 0);
   ready.forEach(spawnMob);
+  campaign.tickBoss(state,dt,spawnMob);
 
   for (const mob of state.mobs) {
     mob.prevX = mob.x;
@@ -3603,7 +3965,7 @@ function update(dt) {
     mob.prevProgress = mobPathProgress(mob);
     if (mob.dot > 0) {
       const dealt = Math.min(mob.dot * dt, mob.hp);
-      damageMob(mob, dealt, mob.dotOwnerId);
+      damageMob(mob, dealt, mob.dotOwnerId, state.stats, mob.dotSource);
       mob.dot = Math.max(0, mob.dot - 14 * dt);
     }
     mob.slowTimer -= dt;
@@ -3625,7 +3987,7 @@ function update(dt) {
       state.baseHp = state.wave === 1 ? Math.max(1, state.baseHp - damage) : state.baseHp - damage;
     }
     state.mobs = state.mobs.filter((mob) => !mob.escaped);
-    if (state.baseHp <= 0) loseLevel();
+    if (state.baseHp <= 0) return loseLevel();
   }
 
   state.placed.forEach((tower) => updateTower(tower, dt));
@@ -3654,6 +4016,7 @@ function update(dt) {
   const dead = state.mobs.filter((mob) => mob.hp <= 0);
   if (dead.length) {
     state.kills += dead.length;
+    state.stats.bosses=(state.stats.bosses||0)+dead.filter(m=>m.boss).length;
     dead.forEach(recordMobDiscovery);
     if (isMultiplayerGame()) {
       const rewards = new Map();
@@ -3687,6 +4050,10 @@ function update(dt) {
       state.earnedXp += Math.max(1, Math.floor(state.currentLevel.rewardXp / state.currentLevel.waves));
     }
     if (state.wave >= state.currentLevel.waves) winLevel();
+    else if (!multiplayer.active) {
+      checkpoint();
+      autoDelay = autoWave ? 6 : 0;
+    }
   }
   updateHudThrottled(dt);
   syncMobsToRoom(dt);
@@ -3951,11 +4318,11 @@ function moveSoldierAlongPath(soldier, progressDelta) {
 }
 
 function supportBonusesForTower(tower) {
-  return IroncladSimulationRules.supportBonusesForTower(tower, state.placed, (support) => towerMetaLevel(support.id));
+  return IroncladSimulationRules.supportBonusesForTower(tower, state.placed, (support) => support.meta ?? towerMetaLevel(support.id));
 }
 
 function combatStatsForTower(tower) {
-  return IroncladSimulationRules.combatStatsForTower(tower, state.placed, (placed) => towerMetaLevel(placed.id));
+  return IroncladSimulationRules.combatStatsForTower(tower, state.placed, (placed) => placed.meta ?? towerMetaLevel(placed.id));
 }
 
 function towerShotOrigin(tower) {
@@ -3984,6 +4351,7 @@ function towerShotOrigin(tower) {
 }
 
 function updateTower(tower, dt) {
+  if(tower.stun>0)return;
   if (tower.kind === "support") return;
   if (tower.kind === "income" && (!state.runningWave || state.wave < 1)) return;
   if (tower.kind === "summon" && (!state.runningWave || state.wave < 1)) return;
@@ -4018,7 +4386,7 @@ function updateTower(tower, dt) {
     const target = findFirstTarget(tower, stats);
     if (!target) return;
     tower.target = target;
-    damageMob(target, stats.beamDamage * dt, tower.ownerId);
+    damageMob(target, stats.beamDamage * dt, tower.ownerId, state.stats, tower);
     const origin = towerShotOrigin(tower);
     state.shots.push({
       x: origin.x,
@@ -4145,7 +4513,7 @@ function updateSoldiers(dt) {
 
     if (soldier.range && screenDistance <= soldier.range) {
       if (soldier.cooldown <= 0) {
-        damageMob(target, soldierGunDamage(soldier.damage) * (target.boss ? 0.9 : 1), soldier.owner?.ownerId);
+        damageMob(target, soldierGunDamage(soldier.damage) * (target.boss ? 0.9 : 1), soldier.owner?.ownerId, state.stats, soldier.owner);
         soldier.cooldown = soldier.reload;
         state.shots.push({
           x: soldier.x + 21,
@@ -4194,10 +4562,10 @@ function resolveSoldierCollision(soldier, mob) {
   const collisionDamage = soldier.hp * (mob.boss ? 0.9 : 1);
   if (collisionDamage >= mob.hp) {
     soldier.hp -= mob.hp;
-    damageMob(mob, mob.hp, soldier.owner?.ownerId);
+    damageMob(mob, mob.hp, soldier.owner?.ownerId, state.stats, soldier.owner);
     return;
   }
-  damageMob(mob, collisionDamage, soldier.owner?.ownerId);
+  damageMob(mob, collisionDamage, soldier.owner?.ownerId, state.stats, soldier.owner);
   soldier.hp = 0;
 }
 
@@ -4268,21 +4636,7 @@ function targetIsValid(tower, target, stats) {
 }
 
 function findFirstTarget(tower, stats) {
-  let best = null;
-  let bestDistanceToBase = Infinity;
-  const rangeSq = stats.range * stats.range;
-  for (const mob of state.mobs) {
-    if (mob.hp <= 0) continue;
-    const dx = mob.x - tower.x;
-    const dy = mob.y - tower.y;
-    if (dx * dx + dy * dy > rangeSq) continue;
-    const distanceToBase = mobDistanceToBase(mob);
-    if (distanceToBase < bestDistanceToBase) {
-      best = mob;
-      bestDistanceToBase = distanceToBase;
-    }
-  }
-  return best;
+  return IroncladSimulationRules.chooseTarget(tower, state.mobs, stats.range, mobDistanceToBase);
 }
 
 function mobDistanceToBase(mob) {
@@ -4300,13 +4654,13 @@ function calculateMobPathProgress(mob) {
   return IroncladSimulationRules.calculateMobPathProgress(mob, state.currentLevel.paths[mob.pathIndex]);
 }
 
-function damageMob(mob, amount, ownerId) {
-  IroncladSimulationRules.damageMob(mob, amount, ownerId);
+function damageMob(mob, amount, ownerId, stats, tower) {
+  IroncladSimulationRules.damageMob(mob, amount, ownerId, stats, tower);
 }
 
 function applyDamage(tower, target, stats) {
   const damageType = TOWER_ATTACK_TYPES[tower.id]?.toLowerCase() || "kinetic";
-  const damageTo = (mob, amount, type = damageType) => damageMob(mob, amount * resistanceFactor(mob, type), tower.ownerId);
+  const damageTo = (mob, amount, type = damageType) => damageMob(mob, amount * resistanceFactor(mob, type), tower.ownerId, state.stats, tower);
   const affected = stats.splash
     ? state.mobs.filter((mob) => Math.hypot(mob.x - target.x, mob.y - target.y) <= stats.splash)
     : [target];
@@ -4335,6 +4689,7 @@ function applyDamage(tower, target, stats) {
     affected.forEach((mob) => {
       mob.dot += (stats.poison || stats.burn) * resistanceFactor(mob, "elemental");
       mob.dotOwnerId = tower.ownerId || null;
+      mob.dotSource = { uid: tower.uid, id: tower.id, slot: tower.slot };
       if (stats.poison) mob.poisonTimer = Math.max(mob.poisonTimer || 0, 2.8);
       if (stats.burn) mob.burnTimer = Math.max(mob.burnTimer || 0, 2.4);
     });
@@ -4435,21 +4790,39 @@ function railPierceHits(tower, target, stats) {
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
-  if (state.shakeT > 0 && state.shakePower) {
+  if (!reducedFx && state.shakeT > 0 && state.shakePower) {
     const k = state.shakeT / (state.shakeDur || 1);
     ctx.translate((Math.random() - 0.5) * 2 * state.shakePower * k, (Math.random() - 0.5) * 2 * state.shakePower * k);
   }
   drawMap();
-  drawLavaPools();
+  if (!reducedFx) drawLavaPools();
   drawSelectedRange();
   drawPlacementPreview();
   state.placed.forEach(drawTower);
   state.soldiers.forEach(drawSoldier);
   state.mobs.forEach(drawMob);
-  state.mobs.forEach(drawMobNameLabel);
-  state.shots.forEach(drawShot);
+  for(const mob of state.mobs) if(mob.boss || mob.elite || mob===state.hoveredMob)drawMobNameLabel(mob);
+  (reducedFx ? state.shots.slice(-20) : state.shots).forEach(drawShot);
+  if (multiplayer.active) {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 15px system-ui";
+    for (const tower of state.placed) {
+      const x = tower.x + 16, y = tower.y + 13;
+      ctx.fillStyle = "#09111e";
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = ctx.fillStyle = squadColors[tower.slot - 1];
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillText("P" + tower.slot, x, y);
+    }
+    ctx.restore();
+  }
   drawHoveredMobInfo();
-  drawLavaBlobs();
+  if (!reducedFx) drawLavaBlobs();
   drawBossWarning();
   drawTowerOwner();
   ctx.restore();
@@ -5478,6 +5851,7 @@ function drawGeneratedVolcanoFx(f) {
 }
 
 function updateVolcanoFx(dt) {
+  if (reducedFx) return;
   const fx = state.volcanoFx;
   if (!fx) return;
   fx.flash = Math.max(0, fx.flash - dt * 0.8);
@@ -6715,6 +7089,49 @@ function drawTower(tower, options = {}) {
   ctx.restore();
 }
 
+// Attach fittings to the pedestal, preserving the original shot anchors.
+function drawRank(tower,size) {
+  const rank=tower.level||1, tint=tower.color||"#99ddff";
+  if(rank<2 && !tower.stun)return;
+  ctx.save();
+  const time=reducedFx?0:performance.now()*.003;
+  if(rank>=2){
+    for(const side of [-1,1]){
+      ctx.save(); ctx.scale(side,1);
+      const grad=ctx.createLinearGradient(17,0,31,0);
+      grad.addColorStop(0,"#152331");grad.addColorStop(.52,rank===5?"#ffd77b":"#a8bed0");grad.addColorStop(1,"#334653");
+      ctx.fillStyle=grad;ctx.strokeStyle="#0a1622";ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(16,-5);ctx.lineTo(20,-19);ctx.lineTo(27,-22);ctx.lineTo(32,-7);ctx.lineTo(27,-3);ctx.closePath();ctx.fill();ctx.stroke();
+      if(rank>=3){
+        // Side-mounted turrets on attack towers, antennae on utility towers.
+        ctx.translate(25,-18);
+        const utility=["support","income","summon"].includes(tower.kind);
+        ctx.rotate(utility?0:.48);
+        ctx.fillStyle="#101d2c";ctx.fillRect(-4,-18,8,21);
+        ctx.fillStyle=grad;ctx.fillRect(-2,-17,4,14);
+        ctx.fillStyle=rank>=4?tint:"#bcd7df";
+        ctx.fillRect(-4,-20,8,5);
+        if(rank>=4){
+          if(!reducedFx){ctx.shadowColor=tint;ctx.shadowBlur=8;}
+          ctx.beginPath();ctx.arc(0,-18,3.2+Math.sin(time)*.7,0,Math.PI*2);ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+  if(rank===5){
+    ctx.strokeStyle="#ffdc85";ctx.lineWidth=2;ctx.setLineDash([12,4]);ctx.lineDashOffset=-time*3;
+    ctx.beginPath();ctx.ellipse(0,-8,34,10,0,0,Math.PI*2);ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle="#ffdf8c";ctx.strokeStyle="#744728";
+    ctx.beginPath();ctx.moveTo(-10,-size+8);ctx.lineTo(-13,-size-2);ctx.lineTo(-5,-size+2);ctx.lineTo(0,-size-7);ctx.lineTo(5,-size+2);ctx.lineTo(13,-size-2);ctx.lineTo(10,-size+8);ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  if(tower.stun>0){
+    ctx.fillStyle="#142031eb";ctx.beginPath();ctx.arc(0,-32,18,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#ffbc75";ctx.font="bold 22px system-ui";ctx.textAlign="center";ctx.fillText("Ⅱ",0,-24);
+  }
+  ctx.restore();
+}
+
 function drawTowerUiImage(tower, img, options = {}) {
   const size = tower.id === "sniper" || tower.id === "orbital" ? 76 : tower.id === "rail" ? 68 : 70;
   const x = -size / 2;
@@ -6737,6 +7154,7 @@ function drawTowerUiImage(tower, img, options = {}) {
   ctx.restore();
 
   if (!options.ghost) {
+    drawRank(tower,size);
     const muzzle = towerShotOrigin(tower);
     if (tower.id === "sniper") drawMuzzleCharge(tower, muzzle.x - tower.x, muzzle.y - tower.y, "#ffe8ab", 0.85);
     if (tower.id === "rail") drawMuzzleCharge(tower, muzzle.x - tower.x, muzzle.y - tower.y, "#9fd0ff", 1.1);
@@ -8052,7 +8470,9 @@ function drawImpactRing(x, y, radius, color) {
   ctx.restore();
 }
 
-function placeOrSelect(clientX, clientY) {
+function placeOrSelect(clientX, clientY, confirmed = false) {
+  if (state.screen !== "game" || state.levelEnded || pausedSolo) return;
+  cancelPlan();
   const rect = canvas.getBoundingClientRect();
   const x = ((clientX - rect.left) / rect.width) * canvas.width;
   const y = ((clientY - rect.top) / rect.height) * canvas.height;
@@ -8107,6 +8527,18 @@ function placeOrSelect(clientX, clientY) {
     return toast(`Tower limit reached (${towerLimit()})`);
   }
   const placement = placementStatus(x, y);
+  if (isTouchDevice && !confirmed) {
+    planned = { x, y, ok: placement.ok };
+    updatePlacementPreview(clientX, clientY);
+    const tray = ui("buildTray");
+    tray.hidden = false;
+    tray.classList.toggle("above", y > canvas.height * .68 && !coaching);
+    ui("confirmBuild").disabled = !placement.ok;
+    ui("confirmBuild").textContent = placement.ok ? "Build · " + tower.cost : "Blocked";
+    if (!placement.ok) toast(placement.message);
+    coachStep();
+    return;
+  }
   if (!placement.ok) {
     sound.error();
     return toast(placement.message);
@@ -8118,7 +8550,7 @@ function placeOrSelect(clientX, clientY) {
     return;
   }
   state.coins -= tower.cost;
-  state.placed.push({ ...tower, x, y, level: 1, cooldown: 0 });
+  state.placed.push({ ...tower, uid: uniqueOperationId(), x, y, level: 1, cooldown: 0 });
   sound.place();
   state.selectedTowerType = null;
   resetSellConfirmation();
@@ -8362,10 +8794,12 @@ function winLevel() {
   const stars = state.baseHp >= state.currentLevel.baseHp
     ? 3
     : state.baseHp >= Math.ceil(state.currentLevel.baseHp * 0.5) ? 2 : 1;
-  const rewardScale = stars === 3 ? 1 : stars === 2 ? 0.8 : 0.6;
-  const gems = Math.max(1, Math.round(state.currentLevel.rewardGems * rewardScale));
-  const coins = Math.max(1, Math.round(state.currentLevel.rewardGems * 12 * rewardScale));
-  const xp = Math.max(1, Math.round(state.currentLevel.rewardXp * rewardScale + state.earnedXp));
+  const id=state.currentLevel.id;
+  const time=Math.ceil(state.stats.seconds);
+  state.bestTimes[id]=Math.min(state.bestTimes[id]||Infinity,time);
+  state.attempts[id]=0;
+  trackMissions(true);
+  const {gems,coins,xp}=campaign.payout(state.currentLevel,state.wave,true);
   state.gems += gems;
   state.metaCoins += coins;
   state.clearedStages.add(state.currentLevel.id);
@@ -8385,10 +8819,12 @@ function winLevel() {
 function loseLevel() {
   if (state.levelEnded) return;
   state.levelEnded = true;
-  const waveProgress = state.currentLevel ? state.wave / state.currentLevel.waves : 0;
-  const gems = Math.max(1, Math.floor(state.earnedGems * 0.45 + waveProgress * state.currentLevel.rewardGems * 0.12));
-  const coins = Math.max(10, Math.floor(waveProgress * state.currentLevel.rewardGems * 7));
-  const xp = Math.max(3, Math.floor(state.earnedXp * 0.55 + waveProgress * state.currentLevel.rewardXp * 0.18));
+  const level=state.currentLevel;
+  if(level.endless)state.endlessBest=Math.max(state.endlessBest,state.wave-1);
+  else if(!multiplayer.active && state.wave>=Math.ceil(level.waves*.4))
+    state.attempts[level.id]=Math.min(5,(state.attempts[level.id]||0)+1);
+  trackMissions(false);
+  const {gems,coins,xp}=campaign.payout(level,state.wave,false);
   state.gems += gems;
   state.metaCoins += coins;
   addXp(xp);
@@ -8404,7 +8840,17 @@ function loseLevel() {
 }
 
 function showResult(result, gems, xp, coins = 0, stars = 0) {
-  els.resultTitle.textContent = result;
+  if (!multiplayer.active && guestCurrent()) localStorage.removeItem(profileKey("checkpoint"));
+  cancelPlan();
+  autoDelay = 0;
+  if (coaching) finishCoach();
+  if (ui("brief").open) ui("brief").close();
+  battleReport();
+  const level=state.currentLevel;
+  els.resultTitle.textContent = level.endless?"Endless · "+(state.wave-1)+" cleared":result;
+  ui("resultDetail").textContent=level.endless?"Best · "+state.endlessBest+" waves":result==="Won"?
+    "Stage "+level.id+" · Full clear reward":
+    "Wave "+state.wave+" / "+level.waves+" · "+(state.wave===level.waves?"80% of clear rewards":"Partial rewards");
   els.resultGems.textContent = gems;
   els.resultXp.textContent = xp;
   if (els.resultCoins) els.resultCoins.textContent = coins;
@@ -8416,27 +8862,35 @@ function showResult(result, gems, xp, coins = 0, stars = 0) {
       .map((star) => `<span class="${star <= stars ? "earned" : ""}" style="--star-delay:${(star - 1) * 0.16}s">★</span>`)
       .join("");
   }
-  els.resultCountdown.textContent = "5";
-  els.resultModal.querySelector(".result-card").className = `result-card panel ${result.toLowerCase()}`;
-  els.resultModal.classList.add("open");
-  let secondsLeft = 5;
-  const countdown = setInterval(() => {
-    secondsLeft -= 1;
-    els.resultCountdown.textContent = Math.max(0, secondsLeft);
-    if (secondsLeft <= 0) clearInterval(countdown);
-  }, 1000);
-  setTimeout(() => {
-    clearInterval(countdown);
-    els.resultModal.classList.remove("open");
+  clearTouchPreview();
+  if (els.exitMatch.open) els.exitMatch.close("stay");
+  const stageId = state.currentLevel.id;
+  const coop = isMultiplayerGame();
+  els.resultReplay.hidden = coop;
+  els.resultNext.hidden = coop || result !== "Won" || stageId >= levelData.length || !stageIsUnlocked(stageId + 1);
+  const playStage = id => {
+    if (startLevel(id,{endless:level.endless})) closeModal(els.resultModal);
+  };
+  els.resultReplay.onclick = () => playStage(stageId);
+  els.resultNext.onclick = () => playStage(stageId + 1);
+  els.resultHome.onclick = () => {
+    closeModal(els.resultModal);
     switchScreen("home");
     renderHome();
-  }, 5000);
+  };
+  els.resultModal.querySelector(".result-card").className = `result-card panel ${result.toLowerCase()}`;
+  openModal(els.resultModal);
 }
 
 function stepGame(dt) {
   if (state.screen === "game") {
+    if (state.levelEnded || (!multiplayer.active && (pausedSolo || document.hidden || ui("brief").open || els.exitMatch.open))) {
+      sound.supportHum(false, false);
+      return;
+    }
+    tickAuto(dt);
     let remaining = Math.min(MAX_CATCHUP_SECONDS, Math.max(0, dt));
-    while (remaining > 0) {
+    while (remaining > 0 && !state.levelEnded) {
       const step = Math.min(MAX_SIM_STEP, remaining);
       update(step * (state.gameSpeed || 1));
       remaining -= step;
@@ -8456,7 +8910,7 @@ function tick(now = performance.now()) {
 
 function loop(time) {
   tick(time);
-  drawCannonSizzle(time);
+  if (!reducedFx) drawCannonSizzle(time);
   requestAnimationFrame(loop);
 }
 
@@ -8469,14 +8923,15 @@ document.addEventListener("click", (event) => {
   if (event.target.closest("button")) sound.click();
 });
 
-els.startWave.onclick = beginWave;
+els.startWave.onclick = requestWave;
 if (els.speedToggle) {
   els.speedToggle.onclick = () => {
     state.gameSpeed = state.gameSpeed === 2 ? 1 : 2;
+    localStorage.setItem("td-speed", String(state.gameSpeed));
     els.speedToggle.textContent = `Speed: x${state.gameSpeed}`;
   };
 }
-els.backHome.onclick = () => {
+function leaveMatch() {
   if (isMultiplayerGame() || multiplayer.room) {
     leaveMultiplayerRoom();
     return;
@@ -8484,10 +8939,32 @@ els.backHome.onclick = () => {
   multiplayer.active = false;
   switchScreen("home");
   renderHome();
+}
+function confirmExit() {
+  const team=multiplayer.active;
+  ui("exitSummary").textContent=team?"You’ll leave the room. Your team can continue without you.":state.runningWave?
+    "Save & Exit restarts this wave from its checkpoint. Abandon Match deletes this run.":
+    "Save your current defences or abandon this run and remove its checkpoint.";
+  ui("saveExit").hidden=team;
+  ui("dropRun").textContent=team?"Leave Room":"Abandon Match";
+  els.exitMatch.returnValue = "stay";
+  els.exitMatch.showModal();
 };
-els.openLevels.onclick = () => openModal(els.modeModal);
+els.exitMatch.addEventListener("close", () => {
+  if(state.screen!=="game" || state.levelEnded)return;
+  const action=els.exitMatch.returnValue;
+  if(action==="save" && !multiplayer.active){
+    if(!state.runningWave && !checkpoint())return;
+    if(!guestCurrent() || !state.checkpointReady)return toast("No current checkpoint. Keep playing or abandon this run.");
+    leaveMatch();
+  }else if(action==="leave"){
+    if(!multiplayer.active && guestCurrent())localStorage.removeItem(profileKey("checkpoint"));
+    leaveMatch();
+  }
+});
+els.openLevels.onclick = () => multiplayer.room ? openMultiplayerLobby() : openModal(els.modeModal);
 els.closeMode.onclick = () => closeModal(els.modeModal);
-els.soloMode.onclick = openSoloLevels;
+els.soloMode.onclick = offerContinue;
 els.multiplayerMode.onclick = openMultiplayerLobby;
 els.closeLevels.onclick = () => {
   multiplayer.choosingMap = false;
@@ -8521,7 +8998,60 @@ els.mobIndexList.addEventListener("click", event => {
   if (!button || button.disabled) return;
   collectIndexReward(button.dataset.rewardKind, decodeURIComponent(button.dataset.rewardKey));
 });
+const dailyMissions=[
+  ["kills","Defeat 200 enemies",200,"coins",100],
+  ["wins","Clear two stages",2,"gems",20],
+  ["bosses","Defeat a boss",1,"coins",150],
+  ["team","Finish a co-op battle",1,"gems",30],
+  ["perfect","Win with full base health",1,"gems",50]
+];
+function missionDay(){
+  if(state.missions?.day!==dateKey())state.missions={day:dateKey(),claimed:[]};
+  return state.missions;
+}
+function trackMissions(won) {
+  const day=missionDay();
+  const progress={kills:state.kills,wins:Number(won),team:Number(multiplayer.active),
+    bosses:state.stats.bosses ?? Number(won),
+    perfect:Number(won && state.baseHp===state.currentLevel.baseHp)};
+  for(const [id,,target] of dailyMissions)day[id]=Math.min(target,(day[id]||0)+progress[id]);
+}
+function drawMissions() {
+  const board=ui("missionBoard");
+  const day=missionDay();
+  board.replaceChildren();
+  for(const [id,label,target,currency,amount] of dailyMissions){
+    const current=Math.min(target,day[id]||0),claimed=day.claimed.includes(id);
+    const row=document.createElement("article");
+    row.innerHTML='<div><strong></strong><small></small><progress></progress></div><button class="primary"></button>';
+    row.querySelector("strong").textContent=label;
+    row.querySelector("small").textContent=current+" / "+target+"   ·   "+amount+" "+currency;
+    const bar=row.querySelector("progress");bar.max=target;bar.value=current;
+    const button=row.querySelector("button");
+    button.disabled=claimed||current<target;
+    button.textContent=claimed?"Claimed":current<target?"In progress":"Claim";
+    button.onclick=()=>{
+      if(day!==missionDay() || day.claimed.includes(id) || !(day[id]>=target))return drawMissions();
+      day.claimed.push(id);
+      state[currency==="coins"?"metaCoins":"gems"]+=amount;
+      save();renderHome();drawMissions();sound.coins();toast("+"+amount+" "+currency,"reward");
+    };
+    board.append(row);
+  }
+}
+function dailyView(missions) {
+  ui("showMissions").textContent=missions?"Daily rewards":"Missions";
+  ui("missionBoard").hidden=!missions;
+  els.dailyRewardsModal.querySelector(".daily-body").hidden=missions;
+  els.dailyRewardsModal.querySelector("h2").textContent=missions?"Daily missions":"Daily rewards";
+  els.dailyStatus.hidden=missions;
+  updateDailyCountdown();
+  if(missions)drawMissions();
+}
+document.getElementById("showMissions").onclick=()=>dailyView(ui("missionBoard").hidden);
+
 els.openDailyRewards.onclick = () => {
+  dailyView(false);
   renderDailyRewards();
   openModal(els.dailyRewardsModal);
   startDailyCountdown();
@@ -8596,9 +9126,12 @@ els.authModal.addEventListener("click", (event) => {
 });
 els.createRoom.onclick = createMultiplayerRoom;
 els.joinRoomForm.addEventListener("submit", joinMultiplayerRoom);
-els.chooseMultiplayerMap.onclick = openMultiplayerMapPicker;
+els.chooseMultiplayerMap.onclick = () => {
+  if (multiplayer.room?.voting) return openMultiplayerMapPicker();
+  if (multiplayer.socket?.connected) multiplayer.socket.emit("room:ready");
+};
 els.leaveRoom.onclick = leaveMultiplayerRoom;
-els.leaveMatch.onclick = leaveMultiplayerRoom;
+els.backHome.onclick = els.leaveMatch.onclick = confirmExit;
 els.modeModal.addEventListener("click", (event) => {
   if (event.target === els.modeModal) closeModal(els.modeModal);
 });
@@ -8643,20 +9176,82 @@ els.dailyRewardsModal.addEventListener("click", (event) => {
 });
 els.upgradeTower.onclick = upgradeSelected;
 els.sellTower.onclick = sellSelected;
-canvas.addEventListener("click", (event) => placeOrSelect(event.clientX, event.clientY));
-canvas.addEventListener("mousemove", (event) => {
-  updatePlacementPreview(event.clientX, event.clientY);
-  const rect = canvas.getBoundingClientRect();
-  const x = (event.clientX - rect.left) / rect.width * canvas.width;
-  const y = (event.clientY - rect.top) / rect.height * canvas.height;
-  state.hoveredTower = state.placed.find((tower) => Math.hypot(tower.x - x, tower.y - y) < 25) || null;
-  state.hoveredMob = state.mobs.find((mob) => mob.hp > 0 && Math.hypot(mob.x - x, mob.y - y) < (mob.boss ? 28 : 20)) || null;
-});
-canvas.addEventListener("mouseleave", () => {
+// A short tap keeps the normal click action. Holding only inspects, even
+// when WebKit synthesizes a mouse click after the finger lifts.
+let touchPreview = null;
+let suppressTouchClickUntil = 0;
+
+function clearTouchPreview() {
+  if (touchPreview) clearTimeout(touchPreview.timer);
+  touchPreview = null;
   state.hoveredTower = null;
   state.hoveredMob = null;
-  state.previewX = null;
-  state.previewY = null;
+  state.previewX = planned?.x ?? null;
+  state.previewY = planned?.y ?? null;
+  state.previewPlaceable = planned?.ok ?? false;
+  state.previewPlaceKey = "";
+}
+
+function inspectAt(clientX, clientY, touch = false) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (clientX - rect.left) / rect.width * canvas.width;
+  const y = (clientY - rect.top) / rect.height * canvas.height;
+  const radius = touch ? Math.max(25, 16 * canvas.width / rect.width) : 25;
+  state.hoveredTower = state.placed.find(t => Math.hypot(t.x - x, t.y - y) < radius) || null;
+  state.hoveredMob = state.mobs.find(m => m.hp > 0 &&
+    Math.hypot(m.x - x, m.y - y) < (touch ? radius : m.boss ? 28 : 20)) || null;
+}
+
+canvas.addEventListener("pointerdown", event => {
+  suppressTouchClickUntil = 0;
+  if (event.pointerType !== "touch" || !event.isPrimary) return;
+  clearTouchPreview();
+  canvas.setPointerCapture(event.pointerId);
+  const finger = touchPreview = {
+    id: event.pointerId, x: event.clientX, y: event.clientY, held: false,
+  };
+  // Remember the enemy under the finger before it moves away.
+  if (!state.selectedTowerType) {
+    inspectAt(finger.x, finger.y, true);
+    finger.mob = state.hoveredMob;
+    state.hoveredMob = state.hoveredTower = null;
+  }
+  finger.timer = setTimeout(() => {
+    finger.held = true;
+    if (state.selectedTowerType) updatePlacementPreview(finger.x, finger.y);
+    else if (finger.mob) state.hoveredMob = finger.mob;
+    else inspectAt(finger.x, finger.y, true);
+  }, 320);
+});
+canvas.addEventListener("pointermove", event => {
+  const finger = touchPreview;
+  if (!finger || event.pointerId !== finger.id) return;
+  if (Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < 4) return;
+  finger.x = event.clientX;
+  finger.y = event.clientY;
+  finger.mob = null;
+  if (!finger.held) return;
+  if (state.selectedTowerType) updatePlacementPreview(finger.x, finger.y);
+  else inspectAt(finger.x, finger.y, true);
+});
+function finishTouchPreview(event) {
+  if (touchPreview?.id !== event.pointerId) return;
+  if (touchPreview.held || event.type !== "pointerup") suppressTouchClickUntil = performance.now() + 800;
+  clearTouchPreview();
+}
+canvas.addEventListener("pointerup", finishTouchPreview);
+canvas.addEventListener("pointercancel", finishTouchPreview);
+canvas.addEventListener("lostpointercapture", finishTouchPreview);
+canvas.addEventListener("click", event => {
+  if (performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
+});
+canvas.addEventListener("mousemove", event => {
+  if (planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
+  updatePlacementPreview(event.clientX, event.clientY);
+  inspectAt(event.clientX, event.clientY);
+});
+canvas.addEventListener("mouseleave", () => {
+  if (!touchPreview) clearTouchPreview();
 });
 
 function setupBattlefieldLayout() {
@@ -8667,7 +9262,7 @@ function setupBattlefieldLayout() {
     // Resize the actual canvas element, not object-fit, so pointer coordinates
     // still map directly to its visible content without letterbox offsets.
     const width = viewport.clientWidth;
-    const height = viewport.clientHeight;
+    const height = viewport.clientHeight - (els.bossBar.classList.contains("show")?els.bossBar.offsetHeight:0);
     if (!width || !height) return;
     const scale = Math.min(width / canvas.width, height / canvas.height);
     map.style.width = `${canvas.width * scale}px`;
@@ -8679,9 +9274,360 @@ function setupBattlefieldLayout() {
   };
   const observer = new ResizeObserver(fitMap);
   observer.observe(viewport);
+  observer.observe(els.bossBar);
   window.addEventListener("resize", fitMap);
   fitMap();
 }
+
+function uniqueOperationId() {
+  return crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, "0")).join("");
+}
+
+// Battle controls. Checkpoints only contain between-wave data, never live targets.
+const ui = id => document.getElementById(id);
+const profileKey = name => "td-" + name + ":" + (state.isGuest ? "guest" :
+  state.profileId ? "id-" + state.profileId : "user-" + state.account?.toLowerCase());
+
+// Reuse the bundled policy on the web and in the offline Capacitor build.
+document.querySelectorAll("[data-policy]").forEach(link => {
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    ui("policyPage").src = link.getAttribute("href");
+    ui("policyDialog").showModal();
+  });
+});
+ui("closePolicy").onclick = () => ui("policyDialog").close();
+
+let deletingAccount = false;
+const deleteDialog = ui("deleteDialog");
+const deletePassword = ui("deletePassword");
+function showDeleteStep(verify) {
+  ui("deleteStep").textContent = verify ? "Account · 2 of 2" : "Account · 1 of 2";
+  ui("deleteTitle").textContent = verify ? "Confirm deletion" : "Delete account?";
+  ui("deleteDetails").hidden = verify;
+  ui("continueDelete").hidden = verify;
+  ui("deleteVerify").hidden = !verify;
+  ui("confirmDelete").hidden = ui("confirmDelete").disabled = !verify;
+  deletePassword.disabled = !verify;
+  deletePassword.value = "";
+  ui("deleteStatus").textContent = "";
+  deleteDialog.scrollTop = 0;
+  if (verify) deletePassword.focus();
+}
+ui("deleteAccount").onclick = () => {
+  if (state.isGuest || !state.authToken || !state.account) return;
+  ui("deleteName").textContent = state.account;
+  ui("deleteProgress").textContent = "Level " + state.playerLevel + " · " + state.unlocked.size +
+    " towers · " + state.clearedStages.size + " stages cleared";
+  showDeleteStep(false);
+  deleteDialog.showModal();
+};
+ui("continueDelete").onclick = () => showDeleteStep(true);
+ui("cancelDelete").onclick = () => deleteDialog.close();
+deleteDialog.addEventListener("cancel", event => {
+  if (deletingAccount) event.preventDefault();
+});
+deleteDialog.addEventListener("close", () => { deletePassword.value = ""; });
+
+function clearDeletedProfile(outbox) {
+  const keys = [profileKey("checkpoint"), profileKey("tutorial"), outbox];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(outbox + ":backup:") && /^\d+$/.test(key.slice(outbox.length + 8))) keys.push(key);
+  }
+  if (localStorage.getItem("ironclad-td-user") === state.account) keys.push("hardline-td-save");
+  keys.forEach(key => localStorage.removeItem(key));
+}
+
+ui("deleteForm").onsubmit = async event => {
+  event.preventDefault();
+  if (deletingAccount || !deleteDialog.open || deletePassword.disabled || !deletePassword.value ||
+      state.isGuest || !state.authToken || !cloud) return;
+  const activeToken = state.authToken;
+  const status = ui("deleteStatus");
+  deletingAccount = true;
+  ui("confirmDelete").disabled = ui("cancelDelete").disabled = deletePassword.disabled = true;
+  status.textContent = "Deleting account…";
+  let deleted = false;
+  try {
+    const response = await accountRequest("/api/auth/delete", {
+      method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({password:deletePassword.value}),
+      signal: globalThis.AbortSignal?.timeout?.(20000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (state.authToken !== activeToken) return;
+    if (!response.ok || data.deleted !== true) {
+      status.textContent = data.error || "Deletion wasn’t confirmed. Sign in again to check your account.";
+      return;
+    }
+    deleted = true;
+    const outbox = cloud.key;
+    cloud = null; // Never flush a stale save after the server has removed the account.
+    clearTimeout(accountSaveTimer);
+    clearInterval(accountHeartbeatTimer);
+    deleteDialog.close();
+    let cleared = true;
+    try { clearDeletedProfile(outbox); } catch { cleared = false; }
+    await logout();
+    applySaveData({ gems:0, metaCoins:0, loadout:[...STARTER_TOWER_IDS] });
+    els.authUsername.value = "";
+    ui("settingsUsername").textContent = ui("deleteName").textContent = ui("deleteProgress").textContent = "";
+    ui("accountNotice").hidden = false;
+    ui("accountNotice").textContent = cleared ? "Account deleted. Guest saves are unchanged."
+      : "Account deleted. Clear local app data to remove remaining copies.";
+  } catch {
+    if (deleted) { location.reload(); return; }
+    status.textContent = "Couldn’t confirm deletion. Check your connection and sign in again to verify.";
+  } finally {
+    deletePassword.value = "";
+    ui("confirmDelete").disabled = ui("cancelDelete").disabled = deletePassword.disabled = false;
+    deletingAccount = false;
+  }
+};
+
+const squadColors = ["#56d7ff", "#ffb15b", "#ad94ff", "#79ed9f"];
+let reducedFx = localStorage.getItem("td-low-fx") === "1";
+let autoWave = localStorage.getItem("td-auto") === "1";
+let autoDelay = 0, pausedSolo = false, planned = null, coaching = false;
+let checkpointLoadout = null;
+
+function briefing(kind, title, body, label, action, back = "Back", onBack = () => {}) {
+  const dialog = ui("brief");
+  ui("briefKind").textContent = kind;
+  ui("briefTitle").textContent = title;
+  ui("briefBody").innerHTML = body;
+  ui("briefGo").textContent = label;
+  ui("briefBack").textContent = back;
+  ui("briefBack").hidden = !back;
+  ui("briefGo").onclick = () => { dialog.close(); action(); };
+  ui("briefBack").onclick = () => { dialog.close(); onBack(); };
+  dialog.oncancel = event => { event.preventDefault(); if (back) ui("briefBack").click(); };
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  ui("briefBody").scrollTop=0;
+}
+function freezeSolo() {
+  if (state.screen !== "game" || multiplayer.active || state.levelEnded) return;
+  pausedSolo = true;
+  sound.supportHum(false, false);
+}
+function restoreFocus() {
+  state.lastTime = performance.now();
+  checkCloud();
+  if (!pausedSolo) return;
+  if (ui("brief").open || els.exitMatch.open) { pausedSolo = false; return; }
+  briefing("Solo · Battle paused", state.currentLevel.name,
+    `Wave ${state.wave} of ${state.currentLevel.endless?"∞":state.currentLevel.waves} · ${state.baseHp} base HP`,
+    "Resume", () => { pausedSolo = false; state.lastTime = performance.now(); }, "");
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { freezeSolo(); syncAccountSave(); }
+  else restoreFocus();
+});
+window.addEventListener("pagehide", freezeSolo);
+window.addEventListener("pageshow", () => { if (pausedSolo) restoreFocus(); });
+
+function checkpoint() {
+  if(!guestCurrent())return false;
+  if (multiplayer.active || state.levelEnded || !state.currentLevel || state.runningWave) return;
+  const data = {
+    endless:state.currentLevel.endless,week:state.currentLevel.week,stage: state.currentLevel.id, wave: state.wave, coins: state.coins, baseHp: state.baseHp,
+    earnedGems: state.earnedGems, earnedXp: state.earnedXp, kills: state.kills, stats: state.stats,
+    loadout: activeLoadout(), soldiers: state.soldiers.map(({owner,...rest}) => ({ ...rest, ownerUid: owner.uid })),
+    towers: state.placed.map(({id,uid,level,x,y,mode,cooldown,spawnPathIndex}) => ({id,uid,level,x,y,mode,cooldown,spawnPathIndex})),
+  };
+  state.checkpointReady=false;
+  try { localStorage.setItem(profileKey("checkpoint"), JSON.stringify(data)); state.checkpointReady=true;return true; }
+  catch { toast("Storage full. Could not save this checkpoint."); }
+}
+function resumeRun(data) {
+  if (!startLevel(data.stage, { checkpoint: data })) return;
+  for (const k of ["wave","coins","baseHp","earnedGems","earnedXp","kills","stats"]) state[k] = data[k];
+  state.placed = data.towers.map(item => ({...towerById(item.id), ...item}));
+  state.soldiers = data.soldiers.map(item => ({...item, owner: state.placed.find(t => t.uid === item.ownerUid)})).filter(s => s.owner);
+  coaching = false;
+  autoDelay = 0;
+  renderBattleLoadout();
+  updateHud();
+  toast("Checkpoint restored · Start the next wave when ready");
+}
+function offerContinue() {
+  if (multiplayer.room) return toast("Leave your co-op room before starting solo.");
+  closeModal(els.modeModal);
+  let data;
+  try { data = JSON.parse(localStorage.getItem(profileKey("checkpoint"))); } catch {}
+  if (!data || !levelData[data.stage-1] || !stageIsUnlocked(data.stage)
+      || !Array.isArray(data.loadout) || !data.loadout.length || !data.loadout.every(id => state.unlocked.has(id))
+      || !Number.isInteger(data.wave) || data.wave < 0 || (!data.endless && data.wave >= levelData[data.stage-1].waves)
+      || !Array.isArray(data.towers) || !data.towers.every(t => t && data.loadout.includes(t.id))
+      || !Array.isArray(data.soldiers) || !data.stats?.towers || !data.stats.players) return openSoloLevels();
+  briefing("Saved battle · On this device", data.endless?"Endless":levelData[data.stage-1].name,
+    `<strong>Wave ${data.wave + 1} / ${data.endless?"∞":levelData[data.stage-1].waves}</strong> · ${data.baseHp} HP · ${Math.floor(data.coins)} coins<br>Starting another solo battle replaces this checkpoint.`,
+    "Continue", () => resumeRun(data), "Choose stage", openSoloLevels);
+}
+
+function preferences() {
+  document.body.classList.toggle("low-fx", reducedFx);
+  ui("lowFx").querySelector("b").textContent = reducedFx ? "On" : "Off";
+  ui("lowFx").classList.toggle("on", reducedFx);
+  ui("autoWave").setAttribute("aria-pressed", String(autoWave));
+  ui("autoWave").textContent = autoWave ? "Auto on" : "Auto off";
+}
+ui("lowFx").onclick = () => {
+  reducedFx = !reducedFx;
+  localStorage.setItem("td-low-fx", reducedFx ? "1" : "0");
+  preferences();
+};
+ui("autoWave").onclick = () => {
+  autoWave = !autoWave;
+  autoDelay = autoWave && state.wave && !state.runningWave ? 6 : 0;
+  localStorage.setItem("td-auto", autoWave ? "1" : "0");
+  preferences();
+  updateHud();
+};
+function finishCoach() {
+  coaching = false;
+  localStorage.setItem(profileKey("tutorial"), "done");
+  ui("coach").hidden = true;
+}
+ui("skipCoach").onclick = finishCoach;
+ui("coachReset").onclick = () => {
+  localStorage.removeItem(profileKey("tutorial"));
+  toast("Tutorial enabled for your next Stage 1 solo battle.");
+};
+function coachStep() {
+  ui("coach").hidden = !coaching;
+  if (!coaching) return;
+  if (state.wave > 1) return finishCoach();
+  const line = !state.placed.length
+    ? !state.selectedTowerType ? "1 / 5   Choose a tower you can afford from the left."
+      : planned && !planned.ok ? "2 / 5   Blocked. Tap a clear patch beside the road." : planned ? "2 / 5   Check the range, then tap Build." : "2 / 5   Pick open ground beside the road."
+    : !state.wave ? "3 / 5   Start Wave to defend the base."
+      : !state.selectedPlaced ? "4 / 5   Select your tower to inspect or upgrade it."
+        : "5 / 5   Upgrade with battle coins or sell for a refund. Gems unlock towers in Inventory.";
+  if (ui("coach").firstElementChild.textContent !== line) ui("coach").firstElementChild.textContent = line;
+  ui("skipCoach").textContent = line.startsWith("5") ? "Done" : "Skip";
+}
+function scoutWave() {
+  const level = state.currentLevel, next = state.wave + 1;
+  if (next > level.waves) return;
+  const rules = IroncladSimulationRules;
+  const wave = rules.wavePlan(level,next,multiplayerPlayerCount());
+  const counts = new Map();
+  for (const {monster} of wave) if (monster) counts.set(monster,(counts.get(monster)||0)+1);
+  const boss = wave.find(s => s.boss);
+  const rows = [...counts].map(([m,n]) => `<div class="scout-row"><i style="--dot:${m.color}"></i>${m.name}<b>× ${n}</b></div>`).join("");
+  const warning = boss ? `<strong>${boss.bossName} · Lane ${boss.pathIndex+1}</strong><br>${rules.powers[boss.power].join(" · ")}<br>One breach ends the match. Resists ${mobResistanceLabels(level.boss,true).join(", ") || "nothing"}.` : "";
+  const previewOnly = state.runningWave || myPlayer()?.ready;
+  briefing(`Wave ${next} / ${level.endless?"∞":level.waves} · ${wave.length} enemies${boss?.power==="call"?" + escorts":""}`, boss ? "Boss incoming" : "Wave preview",
+    warning + rows, previewOnly ? "Got it" : isMultiplayerGame() ? "Ready up" : "Start wave", () => {
+      if (previewOnly) return;
+      if (state.wave + 1 === next && !state.runningWave && !myPlayer()?.ready) beginWave();
+    });
+}
+ui("scout").onclick = scoutWave;
+function requestWave() {
+  if (campaign.bossWave(state.currentLevel,state.wave+1) && !myPlayer()?.ready) {
+    autoDelay = 0;
+    return scoutWave();
+  }
+  beginWave();
+}
+function tickAuto(dt) {
+  if (!autoDelay || !autoWave || multiplayer.active || state.runningWave || state.levelEnded || planned || state.selectedTowerType) return;
+  autoDelay = Math.max(0, autoDelay - Math.min(dt, 0.25));
+  if (!autoDelay) requestWave();
+}
+
+function myPlayer() { return multiplayer.room?.players.find(p => p.id === multiplayer.socket?.id); }
+function playerTag(player) {
+  const tag = document.createElement("span");
+  tag.className = "unit-tag";
+  tag.style.setProperty("--unit", squadColors[player.slot - 1]);
+  tag.textContent = `P${player.slot} · ${player.name}${player.id === multiplayer.socket?.id ? " (you)" : ""}${player.ready ? " ✓" : ""}`;
+  return tag;
+}
+function teamKey() {
+  const key = ui("teamKey");
+  key.hidden = !multiplayer.active;
+  key.replaceChildren(...(multiplayer.room?.players || []).map(playerTag));
+}
+function battleControls() {
+  const busy = state.runningWave || state.pendingWaveStart || state.awaitingRemoteWave;
+  const next = state.wave + 1, boss = campaign.bossWave(state.currentLevel,next);
+  const scout = ui("scout");
+  scout.disabled = next > state.currentLevel.waves || state.pendingWaveStart || state.awaitingRemoteWave;
+  scout.classList.toggle("boss", boss);
+  scout.textContent = next > state.currentLevel.waves ? "Final wave" : boss ? "☠ Boss intel" : "Scout " + next;
+  ui("autoWave").hidden = multiplayer.active;
+  if (multiplayer.active) {
+    const players = multiplayer.room?.players || [];
+    els.startWave.textContent = busy ? "In battle" : `${myPlayer()?.ready ? "Unready" : "Ready"} ${players.filter(p=>p.ready).length}/${players.length}`;
+  } else {
+    ui("autoWave").textContent = !autoWave ? "Auto off" : autoDelay && state.selectedTowerType ? "Auto held" : "Auto on";
+    els.startWave.textContent = busy ? "In battle" : autoDelay && !state.selectedTowerType ? "Start · " + Math.ceil(autoDelay) : boss ? "Boss wave" : "Start Wave";
+  }
+  coachStep();
+}
+for (const mode of IroncladSimulationRules.targetModes) ui("targetMode").add(new Option(mode, mode));
+ui("targetMode").onchange = event => {
+  const tower = state.selectedPlaced;
+  if (!tower) return;
+  const mode = event.target.value;
+  if (multiplayer.active && !multiplayer.socket?.connected) {
+    event.target.value = tower.mode || "First";
+    return toast("Wait for the server to reconnect.");
+  }
+  if (multiplayer.active) multiplayer.socket.emit("tower:target", {uid:tower.uid,mode});
+  else tower.mode = mode;
+  tower.target = null;
+};
+function cancelPlan() {
+  planned = null;
+  ui("buildTray").hidden = true;
+  state.previewX = state.previewY = null;
+}
+ui("cancelBuild").onclick = () => {
+  cancelPlan();
+  state.selectedTowerType = null;
+  renderBattleLoadout();
+  updateHud();
+};
+ui("confirmBuild").onclick = () => {
+  if (!planned) return;
+  const {x,y} = planned;
+  cancelPlan();
+  const rect = canvas.getBoundingClientRect();
+  placeOrSelect(rect.left + x * rect.width/canvas.width, rect.top + y * rect.height/canvas.height, true);
+};
+function battleReport() {
+  const stats = state.stats;
+  const entries = Object.values(stats.towers);
+  const best = field => {
+    const t = entries.slice().sort((a,b) => b[field]-a[field])[0];
+    return t?.[field] ? (t.slot ? "P"+t.slot+" · " : "") + towerById(t.id).name + " · " + Math.round(t[field]).toLocaleString() : "—";
+  };
+  const time = Math.floor(stats.seconds);
+  const report = ui("report");
+  report.replaceChildren();
+  const items = [["Kills",state.kills],["Damage",Math.round(stats.damage).toLocaleString()],["Base HP",Math.max(0,state.baseHp)],["Game time",Math.floor(time/60)+"m "+time%60+"s"],["MVP · Kills",best("kills")],["Top damage",best("damage")]];
+  for (const [label,value] of items) {
+    const cell = document.createElement("span");
+    cell.textContent = label;
+    const b = document.createElement("b");
+    b.textContent = value;
+    cell.append(b);
+    report.append(cell);
+  }
+  if (multiplayer.active) for (const p of multiplayer.room.players) {
+    const row = playerTag(p), contribution = stats.players[p.slot];
+    row.classList.add("squad");
+    row.textContent += " · " + (contribution?.kills || 0) + " kills · " + Math.round(contribution?.damage || 0) + " damage";
+    report.append(row);
+  }
+}
+preferences();
 
 setupBattlefieldLayout();
 setupCannonSizzle();

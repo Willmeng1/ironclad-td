@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironclad TD</title>
-    <link rel="stylesheet" href="./styles.css?v=75" />
+    <link rel="stylesheet" href="./styles.css?v=80" />
+    <link rel="stylesheet" href="./mobile-layout.css?v=10" />
   </head>
   <body>
     <main id="app">
@@ -19,6 +20,8 @@
           </div>
           <button id="playAsGuest" class="secondary guest-play" type="button">Play as Guest</button>
           <p id="authIntro">Login or sign up for an account. Guest progress is saved in this browser.</p>
+          <a class="policy-link" href="./privacy.html" data-policy>Privacy Policy</a>
+          <div id="accountNotice" role="status" hidden></div>
         </div>
 
         <div id="authModal" class="modal">
@@ -36,6 +39,7 @@
                 <span>Password:</span>
                 <input id="authPassword" autocomplete="current-password" type="password" />
               </label>
+              <a class="policy-link" href="./privacy.html" data-policy>Privacy Policy</a>
               <button id="submitAuth" class="primary" type="submit">Login</button>
               <div id="authStatus" class="auth-status" aria-live="polite"></div>
             </div>
@@ -136,6 +140,7 @@
           </div>
           <div class="foreground-dust"></div>
         </div>
+        <span id="syncBadge" role="status"></span>
         <button id="openSettings" class="settings-button" aria-label="Settings" title="Settings">
           <span aria-hidden="true">⚙</span>
         </button>
@@ -199,7 +204,7 @@
                 </form>
               </div>
               <div id="roomInfo" class="room-info">Start the server, then create or join a room.</div>
-              <button id="chooseMultiplayerMap" class="primary" disabled>Start</button>
+              <button id="chooseMultiplayerMap" class="primary" disabled>Ready</button>
               <button id="leaveRoom" class="secondary danger-button" disabled>Leave Room</button>
             </div>
           </div>
@@ -210,8 +215,10 @@
             <div class="panel-head level-header">
               <button id="returnToMultiplayer" class="close-button" type="button" hidden>← Return</button>
               <h2 id="levelTitle">Levels</h2>
+              <button id="starVault" type="button" hidden>Star rewards</button>
               <button id="closeLevels" class="close-button">Close</button>
             </div>
+            <div id="voteClock" hidden></div>
             <div id="levelList" class="level-list"></div>
           </div>
         </div>
@@ -235,8 +242,10 @@
                 <span id="dailyStatus">Claim today's reward.</span>
                 <span id="dailyCountdown" class="daily-countdown"></span>
               </div>
+              <button id="showMissions" class="secondary">Missions</button>
               <button id="closeDailyRewards" class="close-button">Close</button>
             </div>
+            <div id="missionBoard" hidden></div>
             <div class="daily-body">
               <div id="dailyRewardsGrid" class="daily-rewards-grid"></div>
               <button id="claimDailyReward" class="primary daily-claim">Claim Reward</button>
@@ -296,9 +305,16 @@
                 <span>Music</span>
                 <b>Off</b>
               </button>
+              <button id="lowFx" class="settings-row"><span>Reduced effects</span><b>Off</b></button>
+              <button id="coachReset" class="settings-row"><span>Stage 1 tutorial</span><b>Replay</b></button>
               <button id="codeButton" class="settings-row" type="button">
                 <span>Redeem Codes</span>
               </button>
+              <div class="account-actions">
+                <div class="account-label"><small>Account &amp; privacy</small><strong id="settingsUsername"></strong></div>
+                <a class="account-item" href="./privacy.html" data-policy>Privacy Policy <span aria-hidden="true">›</span></a>
+                <button type="button" class="account-item" id="deleteAccount" hidden>Delete Account <span aria-hidden="true">›</span></button>
+              </div>
               <button id="logoutButton" class="settings-row danger-button" type="button">
                 <span>Logout</span>
               </button>
@@ -327,15 +343,23 @@
 
         <section class="battle-wrap">
           <aside class="panel game-tools">
-            <h3>Towers</h3>
+            <div class="toolScroll">
+            <section id="forecast">
+              <button id="scout" aria-label="Preview next wave"></button>
+              <button id="autoWave" aria-pressed="false">Auto off</button>
+            </section>
+            <small id="battleSync" role="status" hidden></small>
+            <div id="teamKey" hidden></div>
             <div id="battleLoadout" class="battle-loadout"></div>
+            <label id="priority" hidden>Target
+              <select id="targetMode" aria-label="Tower target priority"></select>
+            </label>
             <div id="selectedInfo" class="selected-info">Pick a tower, then place it on open buildable ground.</div>
+            </div>
             <button id="sellTower" class="secondary" disabled>Sell Selected</button>
             <button id="upgradeTower" class="secondary" disabled>Upgrade Selected</button>
           </aside>
           <div class="battle-viewport">
-            <div class="battle-map">
-              <canvas id="gameCanvas" width="1000" height="650"></canvas>
               <div id="bossBar" class="boss-bar">
                 <div class="boss-bar-head">
                   <span class="boss-emblem" aria-hidden="true">☠</span>
@@ -344,6 +368,10 @@
                 </div>
                 <div class="boss-bar-track"><div id="bossHpTrail"></div><div id="bossHpFill"></div></div>
               </div>
+            <div id="coach" hidden><span></span><button id="skipCoach">Skip</button></div>
+            <div id="buildTray" hidden><button id="cancelBuild" class="secondary">Cancel</button><button id="confirmBuild" class="primary">Build</button></div>
+            <div class="battle-map">
+              <canvas id="gameCanvas" width="1000" height="650"></canvas>
               <div id="waveBonus" class="wave-bonus"></div>
             </div>
           </div>
@@ -387,28 +415,77 @@
         </div>
       </div>
 
+      <dialog id="policyDialog" class="account-dialog" aria-label="Privacy Policy">
+        <header><span>Ironclad TD</span><button type="button" class="close-button" id="closePolicy" autofocus>Close</button></header>
+        <iframe title="Ironclad TD Privacy Policy" id="policyPage"></iframe>
+      </dialog>
+      <dialog id="deleteDialog" class="account-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteSummary">
+        <form id="deleteForm">
+          <small id="deleteStep">Account · 1 of 2</small>
+          <h2 id="deleteTitle">Delete account?</h2>
+          <p id="deleteSummary">You’ll permanently lose the account <strong id="deleteName"></strong> and its saved progress.</p>
+          <div id="deleteDetails">
+            <div class="loss-card"><strong id="deleteProgress"></strong><span>All towers, currency, stage results and rewards will be erased.</span></div>
+            <p>All sessions will end. This device’s account saves and checkpoints will be removed. Separate guest progress is safe.</p>
+          </div>
+          <div id="deleteVerify" hidden>
+            <label for="deletePassword">Current password</label>
+            <input id="deletePassword" type="password" autocomplete="current-password" required disabled />
+            <p>This action cannot be undone.</p>
+          </div>
+          <p id="deleteStatus" role="alert"></p>
+          <div class="delete-buttons">
+            <button type="button" class="secondary" id="cancelDelete" autofocus>Keep Account</button>
+            <button type="button" class="primary" id="continueDelete">Continue</button>
+            <button type="submit" id="confirmDelete" hidden disabled>Delete Permanently</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="brief" class="panel" aria-labelledby="briefTitle" aria-describedby="briefBody">
+        <small id="briefKind"></small>
+        <h2 id="briefTitle"></h2>
+        <div id="briefBody"></div>
+        <div class="match-actions"><button class="secondary" id="briefBack">Back</button><button class="primary" id="briefGo">Continue</button></div>
+      </dialog>
+      <dialog id="exitMatch" class="panel" aria-labelledby="exitTitle">
+        <h2 id="exitTitle">Leave this match?</h2>
+        <p id="exitSummary"></p>
+        <form method="dialog" class="match-actions">
+          <button class="secondary" value="stay" autofocus>Continue Playing</button>
+          <button id="saveExit" class="primary" value="save">Save &amp; Exit</button>
+          <button class="danger-button secondary" id="dropRun" value="leave">Abandon Match</button>
+        </form>
+      </dialog>
+
       <div id="resultModal" class="result-modal">
         <div class="result-card panel">
           <h2 id="resultTitle">Lost</h2>
           <div id="resultStars" class="result-stars" hidden></div>
+          <div id="resultDetail"></div>
+          <div id="report"></div>
           <div class="result-rewards">
             <span>Gems gained <b id="resultGems">0</b></span>
             <span>Coins gained <b id="resultCoins">0</b></span>
             <span>XP gained <b id="resultXp">0</b></span>
           </div>
-          <p>Returning home in <b id="resultCountdown">5</b> seconds...</p>
+          <div class="match-actions">
+            <button id="resultReplay" class="secondary">Replay</button>
+            <button id="resultNext" class="primary">Next Stage</button>
+            <button id="resultHome" class="secondary">Home</button>
+          </div>
         </div>
       </div>
 
       <div id="toast" class="toast"></div>
     </main>
     <script src="./stage-maps-v3.js?v=1"></script>
-    <script src="./simulation-rules.js?v=9"></script>
+    <script src="./simulation-rules.js?v=11"></script>
     <script>
       (() => {
         const loadGame = () => {
           const script = document.createElement("script");
-          script.src = "./game.js?v=99";
+          script.src = "./game.js?v=105";
           document.body.appendChild(script);
         };
         if (location.protocol === "http:" || location.protocol === "https:") {
