@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Ironclad TD</title>
+    <link rel="stylesheet" href="./styles.css?v=81" />
+    <link rel="stylesheet" href="./mobile-layout.css?v=11" />
+  </head>
+  <body>
+    <main id="app">
+      <section id="authScreen" class="screen active">
+        <div class="auth-bg" aria-hidden="true"></div>
+        <div class="auth-card panel">
+          <span class="home-kicker">Hold the line</span>
+          <h1>Ironclad TD</h1>
+          <div class="auth-actions">
+            <button id="showLogin" class="primary" type="button">Login</button>
+            <button id="showSignup" class="secondary" type="button">Sign Up</button>
+          </div>
+          <button id="playAsGuest" class="secondary guest-play" type="button">Play as Guest</button>
+          <p id="authIntro">Login or sign up for an account. Guest progress is saved in this browser.</p>
+          <a class="policy-link" href="./privacy.html" data-policy>Privacy Policy</a>
+          <div id="accountNotice" role="status" hidden></div>
+        </div>
+
+        <div id="authModal" class="modal">
+          <form class="auth-form panel">
+            <div class="panel-head">
+              <h2 id="authTitle">Login</h2>
+              <button id="closeAuth" class="close-button" type="button">Close</button>
+            </div>
+            <div class="auth-body">
+              <label>
+                <span>Username:</span>
+                <input id="authUsername" autocomplete="username" maxlength="18" />
+              </label>
+              <label>
+                <span>Password:</span>
+                <input id="authPassword" autocomplete="current-password" type="password" />
+              </label>
+              <a class="policy-link" href="./privacy.html" data-policy>Privacy Policy</a>
+              <button id="submitAuth" class="primary" type="submit">Login</button>
+              <div id="authStatus" class="auth-status" aria-live="polite"></div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section id="home" class="screen">
+        <div class="home-battle-bg" aria-hidden="true">
+          <div class="battle-sky">
+            <span class="smoke-cloud smoke-a"></span>
+            <span class="smoke-cloud smoke-b"></span>
+            <span class="smoke-cloud smoke-c"></span>
+            <span class="tracer tracer-a"></span>
+            <span class="tracer tracer-b"></span>
+            <span class="tracer tracer-c"></span>
+            <span class="tracer tracer-d"></span>
+            <span class="blast blast-a"><i></i></span>
+            <span class="blast blast-b"><i></i></span>
+            <span class="blast blast-c"><i></i></span>
+            <span class="spark-field">
+              <i style="--x:6%;--duration:16.3s;--delay:-4s;--drift:3vw;--size:3.5px"></i>
+              <i style="--x:18%;--duration:19.7s;--delay:-12s;--drift:-2vw;--size:3px;--glow:.85"></i>
+              <i style="--x:29%;--duration:14.9s;--delay:-7s;--drift:4vw;--size:4px;--color:#ffc078"></i>
+              <i style="--x:40%;--duration:22.1s;--delay:-18s;--drift:2vw;--size:3.2px"></i>
+              <i style="--x:51%;--duration:17.9s;--delay:-2s;--drift:-3vw;--size:3.4px;--glow:.85"></i>
+              <i style="--x:63%;--duration:20.3s;--delay:-14s;--drift:3vw;--size:3px;--color:#ffb567"></i>
+              <i style="--x:75%;--duration:15.7s;--delay:-9s;--drift:-2vw;--size:3.8px"></i>
+              <i style="--x:86%;--duration:23.3s;--delay:-5s;--drift:2vw;--size:3.2px;--glow:.9"></i>
+              <i style="--x:95%;--duration:18.7s;--delay:-15s;--drift:-4vw;--size:3.5px;--color:#ffb265"></i>
+              <i style="--x:70%;--duration:21.1s;--delay:-7.2s;--drift:2vw;--size:3.6px;--color:#ffd18b"></i>
+            </span>
+            <span class="debris debris-a"></span>
+            <span class="debris debris-b"></span>
+            <span class="debris debris-c"></span>
+          </div>
+          <div class="side-war side-war-left">
+            <span class="war-crate crate-a"></span>
+            <span class="war-crate crate-b"></span>
+            <span class="war-shell shell-a"></span>
+            <span class="war-shell shell-b"></span>
+            <span class="war-barricade"></span>
+            <span class="war-flag"></span>
+          </div>
+          <div class="side-war side-war-right">
+            <span class="war-crate crate-a"></span>
+            <span class="war-crate crate-b"></span>
+            <span class="war-shell shell-a"></span>
+            <span class="war-shell shell-b"></span>
+            <span class="war-barricade"></span>
+            <span class="war-antenna"></span>
+          </div>
+          <div class="barren-ground">
+            <span class="ground-rut rut-a"></span>
+            <span class="ground-rut rut-b"></span>
+            <span class="ground-rut rut-c"></span>
+            <span class="ground-gear rifle-a"></span>
+            <span class="ground-gear rifle-b"></span>
+            <span class="ground-gear blade-a"></span>
+            <span class="ground-gear shield-a"></span>
+            <span class="ground-gear helmet-a"></span>
+            <span class="ground-gear plate-c"></span>
+            <span class="ground-gear shell-c"></span>
+            <span class="ground-gear scrap-a"></span>
+            <span class="ground-gear scrap-b"></span>
+          </div>
+          <div class="cover-tower cover-left">
+            <div class="tower-shadow"></div>
+            <div class="tower-tracks"></div>
+            <div class="tower-body">
+              <span class="armor-plate plate-a"></span>
+              <span class="armor-plate plate-b"></span>
+              <span class="glow-core"></span>
+            </div>
+            <div class="tower-head">
+              <span class="barrel"></span>
+              <span class="barrel-beam"></span>
+              <span class="barrel-flash"></span>
+              <span class="optic"></span>
+              <span class="head-plate"></span>
+            </div>
+          </div>
+          <div class="cover-tower cover-right">
+            <div class="tower-shadow"></div>
+            <div class="tower-tracks"></div>
+            <div class="tower-body">
+              <span class="armor-plate plate-a"></span>
+              <span class="armor-plate plate-b"></span>
+              <span class="glow-core"></span>
+            </div>
+            <div class="tower-head">
+              <span class="barrel"></span>
+              <span class="barrel-beam"></span>
+              <span class="barrel-flash"></span>
+              <span class="optic"></span>
+              <span class="head-plate"></span>
+            </div>
+          </div>
+          <div class="foreground-dust"></div>
+        </div>
+        <span id="syncBadge" role="status"></span>
+        <button id="openSettings" class="settings-button" aria-label="Settings" title="Settings">
+          <span aria-hidden="true">⚙</span>
+        </button>
+        <button id="openInventory" class="side-button">Inventory</button>
+        <button id="openDailyRewards" class="side-button daily-button">Daily Rewards</button>
+        <button id="openExchange" class="side-button exchange-button">Exchange</button>
+        <button id="openMobIndex" class="side-button mob-button">Mob Index</button>
+        <div class="home-menu">
+          <span class="home-kicker">Hold the line</span>
+          <h1>Ironclad TD</h1>
+          <button id="openLevels" class="play-button">▶ PLAY</button>
+        </div>
+
+        <footer class="home-status">
+          <span><i aria-hidden="true">💎</i> Gems <b id="gems">15</b></span>
+          <span><i aria-hidden="true">🪙</i> Coins <b id="metaCoins">0</b></span>
+          <span><i aria-hidden="true">⭐</i> Level <b id="playerLevel">1</b></span>
+          <div class="xp-wrap">
+            <div class="xp-label">
+              <span>XP</span>
+              <span><b id="playerXp">0</b> / <b id="nextXp">120</b></span>
+            </div>
+            <div class="xp-bar"><div id="xpFill"></div></div>
+          </div>
+        </footer>
+
+        <div id="modeModal" class="modal">
+          <div class="mode-card panel">
+            <div class="panel-head">
+              <h2>Choose Mode</h2>
+              <button id="closeMode" class="close-button">Close</button>
+            </div>
+            <div class="mode-options">
+              <button id="soloMode" class="mode-option">
+                <b>Solo</b>
+                <span>Pick a map and play alone.</span>
+              </button>
+              <button id="multiplayerMode" class="mode-option">
+                <b>Multiplayer</b>
+                <span>Create or join a co-op room.</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="multiplayerModal" class="modal">
+          <div class="multiplayer-card panel">
+            <div class="panel-head">
+              <div>
+                <h2>Multiplayer</h2>
+                <span id="connectionStatus">Offline</span>
+              </div>
+              <button id="closeMultiplayer" class="close-button">Close</button>
+            </div>
+            <div class="multiplayer-body">
+              <div class="multiplayer-actions">
+                <button id="createRoom" class="primary">Create Code</button>
+                <form id="joinRoomForm" class="join-room">
+                  <input id="roomCodeInput" maxlength="5" autocomplete="off" placeholder="CODE" />
+                  <button type="submit" class="secondary">Join</button>
+                </form>
+              </div>
+              <div id="roomInfo" class="room-info">Start the server, then create or join a room.</div>
+              <button id="chooseMultiplayerMap" class="primary" disabled>Ready</button>
+              <button id="leaveRoom" class="secondary danger-button" disabled>Leave Room</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="levelModal" class="modal">
+          <div class="modal-card panel">
+            <div class="panel-head level-header">
+              <button id="returnToMultiplayer" class="close-button" type="button" hidden>← Return</button>
+              <h2 id="levelTitle">Levels</h2>
+              <button id="starVault" type="button" hidden>Star rewards</button>
+              <button id="closeLevels" class="close-button">Close</button>
+            </div>
+            <div id="voteClock" hidden></div>
+            <div id="levelList" class="level-list"></div>
+          </div>
+        </div>
+
+        <div id="inventoryModal" class="modal">
+          <div class="modal-card panel">
+            <div class="panel-head">
+              <h2>Inventory</h2>
+              <button id="openOrders" type="button" class="secondary">Commander</button>
+              <button id="closeInventory" class="close-button">Close</button>
+            </div>
+            <div id="loadout" class="loadout"></div>
+            <div id="towerGrid" class="tower-grid"></div>
+          </div>
+        </div>
+
+        <div id="dailyRewardsModal" class="modal">
+          <div class="daily-card panel">
+            <div class="panel-head">
+              <div>
+                <h2>Daily Rewards</h2>
+                <span id="dailyStatus">Claim today's reward.</span>
+                <span id="dailyCountdown" class="daily-countdown"></span>
+              </div>
+              <button id="showMissions" class="secondary">Missions</button>
+              <button id="closeDailyRewards" class="close-button">Close</button>
+            </div>
+            <div id="missionBoard" hidden></div>
+            <div class="daily-body">
+              <div id="dailyRewardsGrid" class="daily-rewards-grid"></div>
+              <button id="claimDailyReward" class="primary daily-claim">Claim Reward</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="exchangeModal" class="modal">
+          <div class="exchange-card panel">
+            <div class="panel-head">
+              <div>
+                <h2>Exchange</h2>
+              </div>
+              <button id="closeExchange" class="close-button">Close</button>
+            </div>
+            <div class="exchange-body">
+              <div class="exchange-balances">
+                <span>Gems <b id="exchangeGems">0</b></span>
+                <span>Coins <b id="exchangeCoins">0</b></span>
+              </div>
+              <div class="exchange-direction" role="group" aria-label="Exchange direction">
+                <button id="exchangeGemsToCoins" class="active" type="button">Gems to Coins</button>
+                <button id="exchangeCoinsToGems" type="button">Coins to Gems</button>
+              </div>
+              <div class="exchange-slider">
+                <div class="exchange-slider-head">
+                  <span id="exchangeAmountLabel">Trade 1 gem</span>
+                  <b id="exchangePreview">Get 5 coins</b>
+                </div>
+                <input id="exchangeAmount" type="range" min="0" max="0" value="0" />
+              </div>
+              <button id="confirmExchange" class="primary exchange-confirm">Exchange</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mobIndexModal" class="modal">
+          <div class="mob-index-card panel">
+            <div class="panel-head"><div><h2>Mob Index</h2><span id="mobIndexCount">0 / 0 discovered</span></div><button id="closeMobIndex" class="close-button">Close</button></div>
+            <div id="mobIndexList" class="mob-index-list"></div>
+            <div class="mob-index-actions"><button id="claimAllMobRewards" class="primary" type="button">Claim All (0)</button></div>
+          </div>
+        </div>
+
+        <div id="settingsModal" class="modal">
+          <div class="settings-card panel">
+            <div class="panel-head">
+              <h2>Settings</h2>
+              <button id="closeSettings" class="close-button">Close</button>
+            </div>
+            <div class="settings-body">
+              <button id="toggleSfx" class="settings-row" type="button">
+                <span>Sound Effects</span>
+                <b>On</b>
+              </button>
+              <button id="toggleMusic" class="settings-row" type="button">
+                <span>Music</span>
+                <b>Off</b>
+              </button>
+              <button id="lowFx" class="settings-row"><span>Reduced effects</span><b>Off</b></button>
+              <button id="coachReset" class="settings-row"><span>Stage 1 tutorial</span><b>Replay</b></button>
+              <button id="codeButton" class="settings-row" type="button">
+                <span>Redeem Codes</span>
+              </button>
+              <div class="account-actions">
+                <div class="account-label"><small>Account &amp; privacy</small><strong id="settingsUsername"></strong></div>
+                <a class="account-item" href="./privacy.html" data-policy>Privacy Policy <span aria-hidden="true">›</span></a>
+                <button type="button" class="account-item" id="deleteAccount" hidden>Delete Account <span aria-hidden="true">›</span></button>
+              </div>
+              <button id="logoutButton" class="settings-row danger-button" type="button">
+                <span>Logout</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="game" class="screen">
+        <header class="gamebar">
+          <button id="backHome" class="icon-button" title="Back to home">←</button>
+          <div>
+            <h2 id="gameTitle">Level 1</h2>
+            <p id="waveText">Wave 0 / 0</p>
+          </div>
+          <div class="stats">
+            <span>Coins <b id="coins">0</b></span>
+            <span>Base <b id="baseHp">0</b></span>
+            <span>Kills <b id="kills">0</b></span>
+            <span>Towers <b id="towerCount">0 / 15</b></span>
+          </div>
+          <button id="speedToggle" class="secondary">Speed: x1</button>
+          <button id="startWave" class="primary">Start Wave</button>
+          <button id="leaveMatch" class="secondary danger-button">Leave</button>
+        </header>
+
+        <section class="battle-wrap">
+          <aside class="panel game-tools">
+            <div id="orderBar" aria-label="Commander abilities" hidden></div>
+            <div class="toolScroll">
+            <section id="forecast">
+              <button id="scout" aria-label="Preview next wave"></button>
+              <button id="autoWave" aria-pressed="false">Auto off</button>
+            </section>
+            <small id="battleSync" role="status" hidden></small>
+            <div id="teamKey" hidden></div>
+            <div id="battleLoadout" class="battle-loadout"></div>
+            <label id="priority" hidden>Target
+              <select id="targetMode" aria-label="Tower target priority"></select>
+            </label>
+            <div id="selectedInfo" class="selected-info">Pick a tower, then place it on open buildable ground.</div>
+            </div>
+            <button id="sellTower" class="secondary" disabled>Sell Selected</button>
+            <button id="upgradeTower" class="secondary" disabled>Upgrade Selected</button>
+          </aside>
+          <div class="battle-viewport">
+              <div id="bossBar" class="boss-bar">
+                <div class="boss-bar-head">
+                  <span class="boss-emblem" aria-hidden="true">☠</span>
+                  <div class="boss-identity"><small>BOSS ENCOUNTER</small><span id="bossName">Boss</span></div>
+                  <div class="boss-vitals"><small>HEALTH</small><span id="bossHpText"><b id="bossHpCurrent">0</b><span> / <span id="bossHpMax">0</span></span></span></div>
+                </div>
+                <div class="boss-bar-track"><div id="bossHpTrail"></div><div id="bossHpFill"></div></div>
+              </div>
+            <div id="coach" hidden><span></span><button id="skipCoach">Skip</button></div>
+            <div id="buildTray" hidden><button id="cancelBuild" class="secondary">Cancel</button><button id="confirmBuild" class="primary">Build</button></div>
+            <div class="battle-map">
+              <canvas id="gameCanvas" width="1000" height="650"></canvas>
+              <div id="waveBonus" class="wave-bonus"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <div id="codeModal" class="modal">
+        <form id="codeForm" class="code-card panel">
+          <div class="panel-head"><h2>Enter Code</h2><button id="closeCode" class="close-button" type="button">Close</button></div>
+          <input id="codeInput" autocomplete="off" placeholder="Enter code" />
+          <button class="primary" type="submit">Redeem</button>
+          <p id="codeStatus"></p>
+        </form>
+      </div>
+
+      <div id="codeNoteModal" class="modal">
+        <div class="code-note-card">
+          <button id="closeCodeNote" class="close-button code-note-close" type="button">Close</button>
+          <div class="code-note-paper">
+            <header class="code-note-head">
+              <span class="code-note-kicker">Ironclad intelligence</span>
+              <h2>Redeemable Codes</h2>
+              <p>Enter these codes in Settings to collect the listed rewards.</p>
+            </header>
+            <div class="code-note-row tilt-left">
+              <i class="code-note-icon" aria-hidden="true">★</i>
+              <div class="code-note-copy"><b>bestgame</b><span>300 XP and 100 gems</span></div>
+              <small class="code-note-stamp">Active</small>
+            </div>
+            <div class="code-note-row tilt-right">
+              <i class="code-note-icon" aria-hidden="true">●</i>
+              <div class="code-note-copy"><b>bumbum</b><span>1000 coins</span></div>
+              <small class="code-note-stamp">Active</small>
+            </div>
+            <div class="code-note-row tilt-left soft">
+              <i class="code-note-icon" aria-hidden="true">▲</i>
+              <div class="code-note-copy"><b>bum</b><span>Unlocks the next tower after your best tower</span></div>
+              <small class="code-note-stamp">Active</small>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="policyDialog" class="account-dialog" aria-label="Privacy Policy">
+        <header><span>Ironclad TD</span><button type="button" class="close-button" id="closePolicy" autofocus>Close</button></header>
+        <iframe title="Ironclad TD Privacy Policy" id="policyPage"></iframe>
+      </dialog>
+      <dialog id="deleteDialog" class="account-dialog" aria-labelledby="deleteTitle" aria-describedby="deleteSummary">
+        <form id="deleteForm">
+          <small id="deleteStep">Account · 1 of 2</small>
+          <h2 id="deleteTitle">Delete account?</h2>
+          <p id="deleteSummary">You’ll permanently lose the account <strong id="deleteName"></strong> and its saved progress.</p>
+          <div id="deleteDetails">
+            <div class="loss-card"><strong id="deleteProgress"></strong><span>All towers, currency, stage results and rewards will be erased.</span></div>
+            <p>All sessions will end. This device’s account saves and checkpoints will be removed. Separate guest progress is safe.</p>
+          </div>
+          <div id="deleteVerify" hidden>
+            <label for="deletePassword">Current password</label>
+            <input id="deletePassword" type="password" autocomplete="current-password" required disabled />
+            <p>This action cannot be undone.</p>
+          </div>
+          <p id="deleteStatus" role="alert"></p>
+          <div class="delete-buttons">
+            <button type="button" class="secondary" id="cancelDelete" autofocus>Keep Account</button>
+            <button type="button" class="primary" id="continueDelete">Continue</button>
+            <button type="submit" id="confirmDelete" hidden disabled>Delete Permanently</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="brief" class="panel" aria-labelledby="briefTitle" aria-describedby="briefBody">
+        <small id="briefKind"></small>
+        <h2 id="briefTitle"></h2>
+        <div id="briefBody"></div>
+        <div class="match-actions"><button class="secondary" id="briefBack">Back</button><button class="primary" id="briefGo">Continue</button></div>
+      </dialog>
+      <dialog id="exitMatch" class="panel" aria-labelledby="exitTitle">
+        <h2 id="exitTitle">Leave this match?</h2>
+        <p id="exitSummary"></p>
+        <form method="dialog" class="match-actions">
+          <button class="secondary" value="stay" autofocus>Continue Playing</button>
+          <button id="saveExit" class="primary" value="save">Save &amp; Exit</button>
+          <button class="danger-button secondary" id="dropRun" value="leave">Abandon Match</button>
+        </form>
+      </dialog>
+
+      <dialog id="orderDialog" aria-labelledby="ordersTitle">
+        <header><div><small class="intel-tag">Commander</small><h2 id="ordersTitle">Abilities</h2></div>
+          <b id="orderCount"></b><button class="close-button" id="closeOrders">Done</button></header>
+        <p>Each win on the listed stage gives a 10% chance to unlock its ability. Equip up to two and tap during a wave. Each recharges in 60 seconds of combat.</p>
+        <section id="orderGrid"></section>
+      </dialog>
+      <div id="resultModal" class="result-modal">
+        <div class="result-card panel">
+          <h2 id="resultTitle">Lost</h2>
+          <div id="resultStars" class="result-stars" hidden></div>
+          <div id="resultDetail"></div>
+          <div id="orderPrize" role="status" hidden></div>
+          <div id="report"></div>
+          <div class="result-rewards">
+            <span>Gems gained <b id="resultGems">0</b></span>
+            <span>Coins gained <b id="resultCoins">0</b></span>
+            <span>XP gained <b id="resultXp">0</b></span>
+          </div>
+          <div class="match-actions">
+            <button id="resultReplay" class="secondary">Replay</button>
+            <button id="resultNext" class="primary">Next Stage</button>
+            <button id="resultHome" class="secondary">Home</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast" class="toast"></div>
+    </main>
+    <script src="./stage-maps-v3.js?v=1"></script>
+    <script src="./simulation-rules.js?v=12"></script>
+    <script>
+      (() => {
+        const loadGame = () => {
+          const script = document.createElement("script");
+          script.src = "./game.js?v=106";
+          document.body.appendChild(script);
+        };
+        if (location.protocol === "http:" || location.protocol === "https:") {
+          const socket = document.createElement("script");
+          socket.src = "/socket.io/socket.io.js";
+          socket.onload = loadGame;
+          socket.onerror = loadGame;
+          document.body.appendChild(socket);
+        } else {
+          loadGame();
+        }
+      })();
+    </script>
+  </body>
+</html>
