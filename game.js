@@ -64,7 +64,6 @@ const networkShotPrefix = Math.random().toString(36).slice(2);
 const MAX_ACTIVE_CHAIN_SHOTS = 12;
 const CHAIN_RANGE = 75;
 const CHAIN_RANGE_SQ = CHAIN_RANGE * CHAIN_RANGE;
-const MAX_SIM_STEP = 0.05;
 const MAX_CATCHUP_SECONDS = 5;
 const SELL_CONFIRM_MS = 7000;
 const EXCHANGE_RATE = 5;
@@ -146,15 +145,14 @@ const state = {
   spawns: [],
   startedWaves: new Set(),
   kills: 0,
-  earnedGems: 0,
   metaCoins: 0,
   towerLevels: {},
+  abilities: [], orders: [],
   mobIndex: new Set(),
   rewardedMobs: new Set(),
   rewardedMobCategories: new Set(),
   gameSpeed: 1,
   exchangeDirection: "gemsToCoins",
-  earnedXp: 0,
   lastTime: 0,
   mobSyncTimer: 0,
   hudTimer: 0,
@@ -1319,7 +1317,8 @@ function claimDailyReward() {
 
 function saveDataFromState() {
   return {
-    missions: state.missions, bestTimes:state.bestTimes, attempts:state.attempts,
+    abilities:state.abilities, orders:state.orders,
+    missions: state.missions, bestTimes:state.bestTimes,
     endlessBest:state.endlessBest, starClaims:state.starClaims,
     towerVersion: 2,
     playerLevel: state.playerLevel,
@@ -1341,9 +1340,10 @@ function saveDataFromState() {
 
 function applySaveData(data) {
   if (!data || typeof data !== "object") return;
+  state.abilities=campaign.cleanOrders(data.abilities);
+  state.orders=campaign.cleanOrders(data.orders,state.abilities).slice(0,2);
   state.missions=Array.isArray(data.missions?.claimed)?data.missions:null;
   state.bestTimes={...data.bestTimes};
-  state.attempts={...data.attempts};
   state.endlessBest=Number(data.endlessBest)||0;
   state.starClaims=Array.isArray(data.starClaims)?data.starClaims:[];
   state.playerLevel = data.playerLevel || 1;
@@ -2163,18 +2163,23 @@ function preloadStageBackgrounds() {
   levelData.forEach((level) => stageBackgroundImage(level.id));
 }
 
-function mobFirstEncounter(name) {
-  for (const level of levelData) {
-    const found = (level.monsters || []).find((m) => m.name === name);
-    if (found) return { stage: level.id, monster: found };
+// The index reports actual first-appearance stats before co-op modifiers.
+let encounterIndex;
+function mobEncounterIndex() {
+  if (encounterIndex) return encounterIndex;
+  encounterIndex=new Map();
+  for(const level of levelData) {
+    for(let wave=1;wave<=level.waves;wave++) {
+      for(const spawn of campaign.wavePlan(level,wave,1)) {
+        if(!spawn.monster)continue;
+        const {name}=spawn.monster;
+        if(!encounterIndex.has(name))encounterIndex.set(name,{stage:level.id,wave,spawn,stages:[]});
+        const {stages}=encounterIndex.get(name);
+        if(stages.at(-1)!==level.id)stages.push(level.id);
+      }
+    }
   }
-  return null;
-}
-
-function mobStageAppearances(name) {
-  return levelData
-    .filter((level) => (level.monsters || []).some((monster) => monster.name === name))
-    .map((level) => level.id);
+  return encounterIndex;
 }
 
 function stageListLabel(stages) {
@@ -2183,19 +2188,13 @@ function stageListLabel(stages) {
 }
 
 function mobBaselineStats(baseMonster) {
-  const encounter = mobFirstEncounter(baseMonster.name);
-  const stages = mobStageAppearances(baseMonster.name);
-  const stage = encounter ? encounter.stage : 1;
-  const m = encounter ? encounter.monster : baseMonster;
-  const ease = stageEase(stage);
-  const stagePressure = 1 + Math.min(0.08, Math.max(0, (stage - 1) * 0.006));
-  const stageCountScale = stage === 15 ? 0.92 : 1;
-  const hp = Math.round(baseMobHpForStage(stage) * stagePressure * m.hp * 0.78 * stageCountScale * GLOBAL_STAGE_DIFFICULTY.hp * ease.hp * campaign.chapter(stage).hp);
-  const speed = Math.round((37 + stage * 0.85) * 1.08 * (1 + (m.speed - 1) * 0.7) * GLOBAL_STAGE_DIFFICULTY.speed * ease.speed);
-  const bounty = Math.max(1, Math.round((9 + Math.floor(stage * 1.5)) * m.reward));
-  const damage = Math.max(1, Math.round(m.damage * 0.75));
-  const speedLabel = m.speed < 0.8 ? "Slow" : m.speed <= 1.05 ? "Normal" : m.speed <= 1.35 ? "Fast" : "Very fast";
-  return { stage, stages, hp, speed, bounty, damage, speedLabel };
+  const first=mobEncounterIndex().get(baseMonster.name);
+  if(!first)return null;
+  const {stage,wave,spawn,stages}=first;
+  const speed=spawn.monster.speed;
+  return {stage,wave,stages,hp:Math.ceil(spawn.hp),speed:Math.round(spawn.speed),
+    speedLabel:speed<.8?"Slow":speed<=1.05?"Normal":speed<=1.35?"Fast":"Very fast",
+    bounty:spawn.reward,damage:spawn.baseDamage};
 }
 
 function bossIndexStats(stageNumber) {
@@ -2218,11 +2217,13 @@ function mobCardMarkup(monster, found) {
   }
   const portrait = mobPortraitDataUrl(`m:${monster.name}`, monster, null);
   const stats = mobBaselineStats(monster);
+  if (!stats) return '<article class="mob-card"><b>'+monster.name+'</b><small>No campaign encounter</small></article>';
   const resistances = mobResistanceLabels(monster);
   return `
       <article class="mob-card">
       <img class="mob-portrait" src="${portrait}" alt="${monster.name}">
       <b>${monster.name}</b>
+      <small>Solo · Stage ${stats.stage}, wave ${stats.wave}</small>
       <div class="mob-stage-list"><small>Appears</small><span>${stageListLabel(stats.stages)}</span></div>
       ${resistances.length ? `<small class="mob-resistances">Resists: ${resistances.join(" · ")}</small>` : ""}
       <div class="mob-stat-grid">
@@ -2255,7 +2256,7 @@ function bossCardMarkup(boss, stageNumber, found) {
     <article class="mob-card boss">
       <img class="mob-portrait" src="${portrait}" alt="${boss.name}">
       <b>${boss.name}</b>
-      <div class="mob-stage-chip">Stage ${stageNumber} Boss</div>
+      <div class="mob-stage-chip">Stage ${stageNumber} · ${campaign.powers[campaign.chapter(stageNumber).power][0]}</div>
       ${resistances.length ? `<small class="mob-resistances">Resists: ${resistances.join(" · ")}</small>` : ""}
       <div class="mob-stat-grid">
         <span class="mob-stat hp"><small>HP</small><b>${stats.hp}</b></span>
@@ -2516,12 +2517,13 @@ function stageDetail(level) {
   const bosses=wp.find(m=>m.boss);
   const foes=[...new Set(wp.filter(m=>m.monster).map(m=>m.monster.name))];
   const loadout=activeLoadout().map(id=>towerById(id).name+" Lv "+towerMetaLevel(id)).join(" · ");
-  const scale=campaign.campaignLevel(level,{losses:multiplayer.choosingMap?0:state.attempts[level.id]});
+  const scale=campaign.campaignLevel(level);
   briefing("Stage "+level.id+" · "+level.waves+" waves",chapter.name,
     `<div class="stageBrief"><strong>${level.boss.name} · ${power[0]}</strong><br>${power[1]}
-    <p>${multiplayer.choosingMap?"Solo baseline": "Boss"} · ${Math.ceil(bosses.hp*(1-scale.aid))} HP · ${scale.startCoins} starting coins</p>
+    <p>${multiplayer.choosingMap?"Solo baseline": "Boss"} · ${Math.ceil(bosses.hp)} HP · ${scale.startCoins} starting coins</p>
     <b>Enemy preview</b><p>${foes.join(" · ")}</p>
     <b>Equipped towers</b><p>${loadout}</p>
+    ${orderIntel(level.id,true)}
     <b>Clear rewards</b><p>${payout.gems} gems · ${payout.coins} coins · ${payout.xp} XP</p>
     <p>Loss rewards increase each wave, up to 80% on wave ${level.waves}. Keep all base HP for three stars and at least half for two.</p>
     ${best?"Best clear · "+formatTime(best):""}</div>`,"Got it",()=>{},"");
@@ -2589,7 +2591,6 @@ function renderLevelList() {
     const info=campaign.chapter(level.id), rewards=campaign.payout(level,level.waves,true);
     const best=Number(state.bestTimes[level.id]);
     const img=mobPortraitDataUrl("b:"+level.boss.name,null,level.boss);
-    const aid=multiplayerMapPick?0:campaign.campaignLevel(level,{losses:state.attempts[level.id]}).aid;
     card.innerHTML = `
       <div class="level-card-main">
         <div class="stageScene" style="background-image:linear-gradient(0deg,#0c1825ec,transparent 80%),url('./assets/stage-maps-v3/stage-${String(level.id).padStart(2,"0")}.webp?v=${STAGE_BACKGROUND_VERSION}')">
@@ -2600,7 +2601,8 @@ function renderLevelList() {
         <h3>${info.name}</h3>
         <div class="intel-tag">${level.waves} waves · ${level.paths.length} lane${level.paths.length===1?"":"s"} · ${level.baseHp} HP</div>
         <div class="stageBoss">${level.boss.name} · ${campaign.powers[info.power][0]}</div>
-        <p>Suggested Lv ${info.recommended}${best?" · Best "+formatTime(best):""}${aid?" · Enemy HP −"+Math.round(aid*100)+"%":""}</p>
+        <p>Suggested Lv ${info.recommended}${best?" · Best "+formatTime(best):""}</p>
+        ${orderIntel(level.id,false)}
         <p class="clearPay">${rewards.gems} gems · ${rewards.coins} coins · ${rewards.xp} XP</p>
       </div>
     `;
@@ -2905,6 +2907,7 @@ function setupMultiplayer() {
     const remoteSpawns = snapshot.spawns || [];
 
     if (snapshot.wave >= state.wave) clearTimeout(multiplayer.waveStartTimer);
+    if(snapshot.commands)state.commands=snapshot.commands;
     state.baseHp = snapshot.baseHp;
     if (!state.runningWave || snapshot.wave >= state.wave) state.wave = snapshot.wave;
     state.lastMobSyncAt = performance.now();
@@ -2924,10 +2927,11 @@ function setupMultiplayer() {
       });
     }
     state.kills = snapshot.kills;
-    if (Number.isFinite(snapshot.earnedXp)) state.earnedXp = snapshot.earnedXp;
-    if (Number.isFinite(snapshot.earnedGems)) state.earnedGems = snapshot.earnedGems;
   }
   multiplayer.socket.on("mobs:sync", applyMobSnapshot);
+  multiplayer.socket.on("order:used",({slot,id})=>{
+    if(multiplayer.active && campaign.orderFor(id))commandFeedback(id,"P"+slot+" · ");
+  });
 
   multiplayer.socket.on("wave:ended", ({ wave }) => {
     if (wave !== state.wave) return;
@@ -3005,6 +3009,8 @@ function reconnectMultiplayerRoom() {
     playerId: multiplayer.playerId,
     reconnectToken: multiplayer.reconnectToken,
     loadout: activeLoadout(),
+    abilities: state.abilities,
+    orders: state.orders,
     highestStage: highestUnlockedStage(),
     towerLevels: state.towerLevels,
   });
@@ -3041,6 +3047,8 @@ function createMultiplayerRoom() {
   multiplayer.socket.emit("room:create", {
     username: state.account || "Player",
     loadout: activeLoadout(),
+    abilities: state.abilities,
+    orders: state.orders,
     highestStage: highestUnlockedStage(),
     towerLevels: state.towerLevels,
   });
@@ -3062,6 +3070,8 @@ function joinMultiplayerRoom(event) {
     code,
     username: state.account || "Player",
     loadout: activeLoadout(),
+    abilities: state.abilities,
+    orders: state.orders,
     highestStage: highestUnlockedStage(),
     towerLevels: state.towerLevels,
   });
@@ -3370,7 +3380,7 @@ function startLevel(id, options = {}) {
   const endless=Boolean(options.endless || options.game?.endless || options.checkpoint?.endless);
   const week=options.game?.week ?? options.checkpoint?.week ?? currentWeek();
   if(endless && !options.multiplayer && !stageIsUnlocked(4))return false;
-  const level=raw && campaign.campaignLevel(raw,{endless,week,losses:options.multiplayer?0:state.attempts[id]});
+  const level=raw && campaign.campaignLevel(raw,{endless,week});
   if (!level) {
     toast("Map not found");
     return false;
@@ -3387,6 +3397,21 @@ function startLevel(id, options = {}) {
   coaching = !endless && !options.multiplayer && id === 1 && !options.checkpoint && localStorage.getItem(profileKey("tutorial")) !== "done";
   clearTimeout(multiplayer.waveStartTimer);
   clearTouchPreview();
+  if(endless)level.endlessBosses=stageBosses;
+  state.remainder=0;
+  state.commands=campaign.newCommands();
+  const saved=options.checkpoint;
+  state.battleOrders=options.multiplayer ? campaign.cleanOrders(myPlayer()?.orders,state.abilities).slice(0,2) :
+    campaign.cleanOrders(saved?.orders??state.orders,state.abilities).slice(0,2);
+  if(Array.isArray(saved?.casts)) {
+    for(const {id,left} of saved.casts) {
+      if(state.battleOrders.includes(id) && left>0 && left<=campaign.orderFor(id).cooldown)
+        state.commands.casts.push({id,left,slot:0});
+    }
+    campaign.tickCommands(state.commands,0);
+  }
+  state.prize=null;
+  renderOrderBar();
   state.stats = IroncladSimulationRules.newStats();
   state.currentLevel = level;
   state.coins = level.startCoins;
@@ -3404,8 +3429,6 @@ function startLevel(id, options = {}) {
   state.spawns = [];
   state.startedWaves = new Set();
   state.kills = 0;
-  state.earnedGems = 0;
-  state.earnedXp = 0;
   state.mobSyncTimer = 0;
   state.hudTimer = 0;
   state.lastMobSyncAt = 0;
@@ -3465,6 +3488,7 @@ function renderBattleLoadout() {
 function updateHud() {
   if (!state.currentLevel) return;
   battleControls();
+  updateOrderBar();
   els.coins.textContent = Math.floor(state.coins);
   els.baseHp.textContent = Math.max(0, state.baseHp);
   els.kills.textContent = state.kills;
@@ -3534,8 +3558,8 @@ function updateSelectedInfo() {
   els.selectedInfo.classList.toggle("has-selection", Boolean(accentTower));
   if (state.selectedPlaced) {
     const tower = state.selectedPlaced;
-    const current = combatStatsForTower(tower);
-    const next = combatStatsForTower({ ...tower, level: tower.level + 1 });
+    const current = campaign.boostedStats(combatStatsForTower(tower),state.commands,tower);
+    const next = campaign.boostedStats(combatStatsForTower({ ...tower, level: tower.level + 1 }),state.commands,tower);
     const isSupport = tower.kind === "support";
     const supportBuffLabel = supportBuffStatLabel(tower);
     const supportBuffCurrent = supportBuffValueText(tower, current);
@@ -3880,11 +3904,10 @@ function beginLocalWave(nextWave = state.wave + 1) {
   state.runningWave = true;
   state.spawns.push(...campaign.wavePlan(state.currentLevel,state.wave,multiplayerPlayerCount()));
   if (campaign.bossWave(state.currentLevel,state.wave)) {
-    const boss = state.currentLevel.boss;
-    const bossLane = longestPathIndex(state.currentLevel.paths);
+    const boss=state.spawns.find(s=>s.boss);
     const bossMessage = state.currentLevel.paths.length > 1
-      ? `${boss.name} is coming - Lane ${bossLane + 1}`
-      : `${boss.name} is coming`;
+      ? `${boss.bossName} is coming - Lane ${boss.pathIndex+1}`
+      : `${boss.bossName} is coming`;
     toast(bossMessage, "boss");
     broadcastRoomNotice(bossMessage);
   }
@@ -3960,6 +3983,7 @@ function update(dt) {
   campaign.tickBoss(state,dt,spawnMob);
 
   for (const mob of state.mobs) {
+    if(mob.hp<=0)continue;
     mob.prevX = mob.x;
     mob.prevY = mob.y;
     mob.prevProgress = mobPathProgress(mob);
@@ -3968,13 +3992,15 @@ function update(dt) {
       damageMob(mob, dealt, mob.dotOwnerId, state.stats, mob.dotSource);
       mob.dot = Math.max(0, mob.dot - 14 * dt);
     }
+    if(mob.hp<=0)continue;
     mob.slowTimer -= dt;
     mob.poisonTimer = Math.max(0, (mob.poisonTimer || 0) - dt);
     mob.burnTimer = Math.max(0, (mob.burnTimer || 0) - dt);
     mob.shockTimer = Math.max(0, (mob.shockTimer || 0) - dt);
     mob.voidTimer = Math.max(0, (mob.voidTimer || 0) - dt);
-    const speed = mob.speed * (mob.slowTimer > 0 ? mob.slowFactor : 1);
+    const speed = mob.speed * (1-state.commands.slow/100) * (mob.slowTimer > 0 ? mob.slowFactor : 1);
     moveMob(mob, speed * dt);
+    campaign.shieldGate(mob,state.commands);
     mob.progress = calculateMobPathProgress(mob);
   }
 
@@ -3984,7 +4010,7 @@ function update(dt) {
       state.baseHp = 0;
     } else {
       const damage = escaped.reduce((sum, mob) => sum + baseDamageForEscapedMob(mob), 0);
-      state.baseHp = state.wave === 1 ? Math.max(1, state.baseHp - damage) : state.baseHp - damage;
+      if(!state.commands.shield)state.baseHp = Math.max(0, state.baseHp - damage);
     }
     state.mobs = state.mobs.filter((mob) => !mob.escaped);
     if (state.baseHp <= 0) return loseLevel();
@@ -4013,6 +4039,7 @@ function update(dt) {
     state.shots.splice(0, state.shots.length - MAX_ACTIVE_SHOTS);
   }
 
+  if(state.runningWave)campaign.tickCommands(state.commands,dt);
   const dead = state.mobs.filter((mob) => mob.hp <= 0);
   if (dead.length) {
     state.kills += dead.length;
@@ -4030,9 +4057,6 @@ function update(dt) {
     } else {
       state.coins += dead.reduce((sum, mob) => sum + mob.reward, 0);
     }
-    if (!isMultiplayerGame() || isSimulationOwner()) {
-      state.earnedXp += dead.reduce((sum, mob) => sum + mob.baseDamage * 2, 0) / 3;
-    }
     state.mobs = state.mobs.filter((mob) => mob.hp > 0);
   }
 
@@ -4046,8 +4070,6 @@ function update(dt) {
     broadcastCoinReward(waveBonus, "waveBonus");
     if (!isMultiplayerGame() || isSimulationOwner()) {
       announceWaveBonus(waveBonus);
-      state.earnedGems += Math.max(1, Math.floor(state.currentLevel.rewardGems / state.currentLevel.waves));
-      state.earnedXp += Math.max(1, Math.floor(state.currentLevel.rewardXp / state.currentLevel.waves));
     }
     if (state.wave >= state.currentLevel.waves) winLevel();
     else if (!multiplayer.active) {
@@ -4355,8 +4377,9 @@ function updateTower(tower, dt) {
   if (tower.kind === "support") return;
   if (tower.kind === "income" && (!state.runningWave || state.wave < 1)) return;
   if (tower.kind === "summon" && (!state.runningWave || state.wave < 1)) return;
-  tower.cooldown -= dt;
-  const stats = combatStatsForTower(tower);
+  tower.cooldown -= dt * campaign.weaponRate(tower,state.commands);
+  const baseStats = combatStatsForTower(tower);
+  const stats = tower.id==="orbital" ? campaign.boostedStats(baseStats,state.commands,tower) : baseStats;
   if (tower.kind === "summon" && tower.cooldown <= 0) {
     spawnSoldier(tower, stats);
     tower.cooldown = stats.reload;
@@ -4494,7 +4517,7 @@ function soldierGunDamage(damage) {
 
 function updateSoldiers(dt) {
   for (const soldier of state.soldiers) {
-    soldier.cooldown -= dt;
+    soldier.cooldown -= dt * (1+state.commands.haste/100);
     const collision = soldierCollisionTarget(soldier);
     if (collision) {
       resolveSoldierCollision(soldier, collision);
@@ -4801,6 +4824,7 @@ function draw() {
   state.placed.forEach(drawTower);
   state.soldiers.forEach(drawSoldier);
   state.mobs.forEach(drawMob);
+  drawCommandEffects();
   for(const mob of state.mobs) if(mob.boss || mob.elite || mob===state.hoveredMob)drawMobNameLabel(mob);
   (reducedFx ? state.shots.slice(-20) : state.shots).forEach(drawShot);
   if (multiplayer.active) {
@@ -8797,7 +8821,8 @@ function winLevel() {
   const id=state.currentLevel.id;
   const time=Math.ceil(state.stats.seconds);
   state.bestTimes[id]=Math.min(state.bestTimes[id]||Infinity,time);
-  state.attempts[id]=0;
+  state.prize=campaign.orderDrop(state.currentLevel,true,state.abilities);
+  if(state.prize)state.abilities.push(state.prize);
   trackMissions(true);
   const {gems,coins,xp}=campaign.payout(state.currentLevel,state.wave,true);
   state.gems += gems;
@@ -8821,8 +8846,6 @@ function loseLevel() {
   state.levelEnded = true;
   const level=state.currentLevel;
   if(level.endless)state.endlessBest=Math.max(state.endlessBest,state.wave-1);
-  else if(!multiplayer.active && state.wave>=Math.ceil(level.waves*.4))
-    state.attempts[level.id]=Math.min(5,(state.attempts[level.id]||0)+1);
   trackMissions(false);
   const {gems,coins,xp}=campaign.payout(level,state.wave,false);
   state.gems += gems;
@@ -8851,6 +8874,7 @@ function showResult(result, gems, xp, coins = 0, stars = 0) {
   ui("resultDetail").textContent=level.endless?"Best · "+state.endlessBest+" waves":result==="Won"?
     "Stage "+level.id+" · Full clear reward":
     "Wave "+state.wave+" / "+level.waves+" · "+(state.wave===level.waves?"80% of clear rewards":"Partial rewards");
+  showOrderPrize(level,result==="Won");
   els.resultGems.textContent = gems;
   els.resultXp.textContent = xp;
   if (els.resultCoins) els.resultCoins.textContent = coins;
@@ -8889,12 +8913,12 @@ function stepGame(dt) {
       return;
     }
     tickAuto(dt);
-    let remaining = Math.min(MAX_CATCHUP_SECONDS, Math.max(0, dt));
-    while (remaining > 0 && !state.levelEnded) {
-      const step = Math.min(MAX_SIM_STEP, remaining);
-      update(step * (state.gameSpeed || 1));
-      remaining -= step;
-    }
+    const seconds=Math.min(MAX_CATCHUP_SECONDS,Math.max(0,dt));
+    if(multiplayer.active)update(seconds);
+    else campaign.advanceCombat(state,seconds*state.gameSpeed,step=>{
+      update(step);
+      return !state.levelEnded;
+    });
     draw();
     updateSupportHum();
   } else {
@@ -9204,6 +9228,14 @@ function inspectAt(clientX, clientY, touch = false) {
 
 canvas.addEventListener("pointerdown", event => {
   suppressTouchClickUntil = 0;
+  if(strikeAim){
+    if(event.isPrimary && event.button===0){
+      strikeAim.pointer=event.pointerId;
+      strikeAim.point=strikePoint(event);
+      canvas.setPointerCapture(event.pointerId);
+    }
+    return;
+  }
   if (event.pointerType !== "touch" || !event.isPrimary) return;
   clearTouchPreview();
   canvas.setPointerCapture(event.pointerId);
@@ -9224,6 +9256,10 @@ canvas.addEventListener("pointerdown", event => {
   }, 320);
 });
 canvas.addEventListener("pointermove", event => {
+  if(strikeAim){
+    if(event.isPrimary)strikeAim.point=strikePoint(event);
+    return;
+  }
   const finger = touchPreview;
   if (!finger || event.pointerId !== finger.id) return;
   if (Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < 4) return;
@@ -9235,6 +9271,12 @@ canvas.addEventListener("pointermove", event => {
   else inspectAt(finger.x, finger.y, true);
 });
 function finishTouchPreview(event) {
+  if(strikeAim?.pointer===event.pointerId){
+    const point=strikePoint(event);
+    cancelStrike();
+    if(event.type==="pointerup" && campaign.validStrikePoint(point))useOrder(11,point);
+    return;
+  }
   if (touchPreview?.id !== event.pointerId) return;
   if (touchPreview.held || event.type !== "pointerup") suppressTouchClickUntil = performance.now() + 800;
   clearTouchPreview();
@@ -9243,14 +9285,15 @@ canvas.addEventListener("pointerup", finishTouchPreview);
 canvas.addEventListener("pointercancel", finishTouchPreview);
 canvas.addEventListener("lostpointercapture", finishTouchPreview);
 canvas.addEventListener("click", event => {
-  if (performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
+  if (!strikeAim && performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
 });
 canvas.addEventListener("mousemove", event => {
-  if (planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
+  if (strikeAim || planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
   updatePlacementPreview(event.clientX, event.clientY);
   inspectAt(event.clientX, event.clientY);
 });
 canvas.addEventListener("mouseleave", () => {
+  if(strikeAim)strikeAim.point=null;
   if (!touchPreview) clearTouchPreview();
 });
 
@@ -9408,6 +9451,7 @@ function briefing(kind, title, body, label, action, back = "Back", onBack = () =
   ui("briefBody").scrollTop=0;
 }
 function freezeSolo() {
+  cancelStrike();
   if (state.screen !== "game" || multiplayer.active || state.levelEnded) return;
   pausedSolo = true;
   sound.supportHum(false, false);
@@ -9432,8 +9476,9 @@ function checkpoint() {
   if(!guestCurrent())return false;
   if (multiplayer.active || state.levelEnded || !state.currentLevel || state.runningWave) return;
   const data = {
+    orders:state.battleOrders,casts:state.commands.casts,
     endless:state.currentLevel.endless,week:state.currentLevel.week,stage: state.currentLevel.id, wave: state.wave, coins: state.coins, baseHp: state.baseHp,
-    earnedGems: state.earnedGems, earnedXp: state.earnedXp, kills: state.kills, stats: state.stats,
+    kills: state.kills, stats: state.stats,
     loadout: activeLoadout(), soldiers: state.soldiers.map(({owner,...rest}) => ({ ...rest, ownerUid: owner.uid })),
     towers: state.placed.map(({id,uid,level,x,y,mode,cooldown,spawnPathIndex}) => ({id,uid,level,x,y,mode,cooldown,spawnPathIndex})),
   };
@@ -9443,7 +9488,7 @@ function checkpoint() {
 }
 function resumeRun(data) {
   if (!startLevel(data.stage, { checkpoint: data })) return;
-  for (const k of ["wave","coins","baseHp","earnedGems","earnedXp","kills","stats"]) state[k] = data[k];
+  for (const k of ["wave","coins","baseHp","kills","stats"]) state[k] = data[k];
   state.placed = data.towers.map(item => ({...towerById(item.id), ...item}));
   state.soldiers = data.soldiers.map(item => ({...item, owner: state.placed.find(t => t.uid === item.ownerUid)})).filter(s => s.owner);
   coaching = false;
@@ -9584,6 +9629,7 @@ ui("targetMode").onchange = event => {
   tower.target = null;
 };
 function cancelPlan() {
+  cancelStrike();
   planned = null;
   ui("buildTray").hidden = true;
   state.previewX = state.previewY = null;
@@ -9627,6 +9673,217 @@ function battleReport() {
     report.append(row);
   }
 }
+const orderPaths={
+  shield:"M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 6v12M7 10h10",
+  snow:"M12 2v20M3 7l18 10M3 17L21 7M9 4l3 3 3-3M9 20l3-3 3 3",
+  target:"M12 5a7 7 0 1 0 .01 0M12 2v6m0 8v6M2 12h6m8 0h6M12 11v2",
+  bolt:"M14 2 4 14h7l-1 8 10-13h-7z",
+};
+function orderIcon(order) {
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+orderPaths[order.icon]+'"/></svg>';
+}
+function orderText(order) {
+  if(order.radius)return "Strike a target area for "+order.hit+"% of max HP, or "+order.bossHit+"% against bosses.";
+  if(order.shield)return "Block base damage for "+order.duration+"s. Bosses wait at the gate.";
+  if(order.slow)return "Slow all enemies by "+order.slow+"% for "+order.duration+"s.";
+  return "Increase tower attack speed by "+order.haste+"% for "+order.duration+"s.";
+}
+function orderIntel(id,detailed) {
+  const order=campaign.orderFor(id);
+  if(!order)return "";
+  const owned=state.abilities.includes(id);
+  return '<div class="orderIntel" style="--tint:'+order.color+'">'+orderIcon(order)+order.name+
+    ' · '+(owned?"Owned":"10% drop")+'</div>'+(detailed?'<p>'+orderText(order)+'</p>':"");
+}
+function showOrderPrize(level,won) {
+  const prize=ui("orderPrize"),order=campaign.orderFor(level.id);
+  prize.hidden=!won || !!level.endless || !order || (state.abilities.includes(level.id) && !state.prize);
+  if(prize.hidden)return;
+  prize.classList.toggle("unlocked",!!state.prize);
+  prize.style.setProperty("--tint",order.color);
+  prize.innerHTML=orderIcon(order)+(state.prize ?
+    '<span><strong>'+order.name+' unlocked</strong> · Equip in Inventory → Commander</span>' :
+    '<span>'+order.name+' did not drop · 10% per win</span>');
+}
+function renderOrders() {
+  ui("orderCount").textContent=state.orders.length+" / 2 equipped";
+  const grid=ui("orderGrid");
+  grid.replaceChildren();
+  for(const order of campaign.orders) {
+    const {id,name,color}=order;
+    const owned=state.abilities.includes(id),equipped=state.orders.includes(id);
+    const card=document.createElement("article");
+    card.style.setProperty("--tint",color);
+    card.classList.toggle("equipped",equipped);
+    card.innerHTML='<div>'+orderIcon(order)+'<div><small>STAGE '+id+' · '+order.cooldown+'s cooldown</small><h3>'+name+
+      '</h3></div></div><p>'+orderText(order)+'</p><button class="secondary" type="button"></button>';
+    const b=card.querySelector("button");
+    const full=!equipped && state.orders.length>=2;
+    b.textContent=!owned?"Locked · 10% drop":equipped?"✓ Equipped":full?"Slots full":"Equip";
+    b.setAttribute("aria-label",name+" · "+b.textContent);
+    b.setAttribute("aria-pressed",String(equipped));
+    b.disabled=!owned||full;
+    b.onclick=()=>{
+      if(!state.abilities.includes(id))return;
+      if(state.orders.includes(id))state.orders=state.orders.filter(n=>n!==id);
+      else if(state.orders.length<2)state.orders.push(id);
+      const top=grid.scrollTop;
+      save();
+      renderOrders();
+      grid.scrollTop=top;
+      grid.children[campaign.orders.indexOf(order)]?.querySelector("button").focus({preventScroll:true});
+    };
+    grid.append(card);
+  }
+}
+ui("openOrders").onclick=()=>{
+  renderOrders();
+  ui("orderDialog").showModal();
+  ui("orderGrid").scrollTop=0;
+};
+ui("closeOrders").onclick=()=>ui("orderDialog").close();
+
+let strikeAim=null;
+function strikePoint(event) {
+  const rect=canvas.getBoundingClientRect();
+  return {x:(event.clientX-rect.left)*canvas.width/rect.width,
+    y:(event.clientY-rect.top)*canvas.height/rect.height};
+}
+function cancelStrike() {
+  if(!strikeAim)return;
+  if(strikeAim.pointer!=null)suppressTouchClickUntil=performance.now()+800;
+  strikeAim=null;
+  canvas.classList.remove("targeting");
+}
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape" && strikeAim){cancelStrike();updateOrderBar();}
+});
+function commandFeedback(id,prefix="") {
+  const order=campaign.orderFor(id);
+  toast(prefix+order.name+(order.duration?" · "+order.duration+"s":""),"reward");
+  sound.coins();
+}
+function useOrder(id,point) {
+  if(!state.runningWave || state.levelEnded || pausedSolo || els.exitMatch.open || ui("brief").open)return;
+  if(multiplayer.active){
+    if(multiplayer.socket?.connected)multiplayer.socket.emit("order:cast",point?{id,x:point.x,y:point.y}:id);
+  }else if(campaign.castOrder(state,0,state.battleOrders,id,point)) {
+    commandFeedback(id);
+    updateHud();
+  }
+}
+function renderOrderBar() {
+  const bar=ui("orderBar");
+  bar.replaceChildren();
+  bar.hidden=!state.battleOrders.length;
+  for(const id of state.battleOrders) {
+    const order=campaign.orderFor(id);
+    const button=document.createElement("button");
+    button.style.setProperty("--tint",order.color);
+    button.title=order.name+" · "+orderText(order)+" "+order.cooldown+"s cooldown";
+    button.innerHTML=orderIcon(order)+"<span></span>";
+    button.onclick=()=>{
+      if(order.radius) {
+        if(strikeAim)cancelStrike();
+        else {
+          cancelPlan();
+          clearTouchPreview();
+          state.selectedTowerType=state.selectedPlaced=null;
+          renderBattleLoadout();
+          strikeAim={point:null,pointer:null};
+          canvas.classList.add("targeting");
+          toast("Aim on the map · Release to strike");
+        }
+        updateHud();
+        return;
+      }
+      cancelStrike();
+      useOrder(id);
+    };
+    bar.append(button);
+  }
+}
+function updateOrderBar() {
+  if(!state.battleOrders?.length)return;
+  const slot=multiplayer.active?myPlayer()?.slot:0;
+  const ready=state.runningWave && !state.levelEnded && state.mobs.some(m=>m.hp>0) &&
+    (!multiplayer.active || multiplayer.socket?.connected);
+  if(!ready || els.exitMatch.open || ui("brief").open)cancelStrike();
+  state.battleOrders.forEach((id,index)=>{
+    const order=campaign.orderFor(id),button=ui("orderBar").children[index];
+    const cast=state.commands.casts.find(c=>c.slot===slot && c.id===id);
+    const duration=cast?campaign.activeSeconds(cast):0;
+    const aiming=!!(order.radius && strikeAim);
+    button.disabled=!ready || !!cast;
+    button.classList.toggle("casting",duration>0 || aiming);
+    const label=aiming?"Cancel":duration>0?"▶ "+Math.ceil(duration-1e-8)+"s":
+      cast?Math.ceil(cast.left-1e-8)+"s":order.shield?"Shield":order.name;
+    const span=button.querySelector("span");
+    if(span.textContent!==label) {
+      span.textContent=label;
+      button.setAttribute("aria-label",aiming?"Cancel Airstrike":order.name+(cast?" · "+label.replace("▶","Active"):""));
+    }
+  });
+}
+function drawCommandEffects() {
+  if(!state.commands?.casts.length && !strikeAim)return;
+  const motion=!reducedFx && !reducedMotion.matches;
+  ctx.save();
+  function ring(x,y,rx,ry=rx){
+    ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.stroke();
+  }
+  const shown=new Set();
+  for(const cast of state.commands.casts){
+    const order=campaign.orderFor(cast.id);
+    if(!order)continue;
+    const elapsed=order.cooldown-cast.left;
+    ctx.strokeStyle=ctx.fillStyle=order.color;
+    ctx.lineWidth=2.5;
+    if(order.radius){
+      if(elapsed>=.7 || !campaign.validStrikePoint(cast))continue;
+      ctx.globalAlpha=.35*(1-elapsed/.7);
+      ring(cast.x,cast.y,order.radius);
+      ctx.fill();
+      ctx.globalAlpha=.9*(1-elapsed/.7);
+      ctx.lineWidth=6;
+      ring(cast.x,cast.y,order.radius*(motion ? .25+elapsed : .85));
+      continue;
+    }
+    if(!campaign.activeSeconds(cast) || shown.has(order.id))continue;
+    shown.add(order.id);
+    ctx.globalAlpha=motion ? .62+.16*Math.cos(5*elapsed) : .65;
+    if(order.shield){
+      ctx.lineWidth=5;
+      ring(BASE_POINT[0],BASE_POINT[1],76,90);
+      ctx.globalAlpha=.16;
+      ctx.fill();
+    }else if(order.slow){
+      for(const m of state.mobs)ring(m.x,m.y+7,m.boss?36:17,8);
+    }else if(order.haste){
+      for(const t of state.placed)if(campaign.weaponRate(t,state.commands)>1)ring(t.x,t.y+6,34,20);
+    }
+  }
+  if(strikeAim && campaign.validStrikePoint(strikeAim.point)){
+    const {x,y}=strikeAim.point;
+    const {radius,color}=campaign.orderFor(11);
+    ctx.globalAlpha=1;
+    ctx.lineWidth=3;
+    ctx.strokeStyle=color;
+    ctx.fillStyle="rgba(255,100,22,.19)";
+    ring(x,y,radius);
+    ctx.fill();
+    ctx.setLineDash([8,6]);
+    ring(x,y,radius-8);
+    ctx.setLineDash([]);
+    ctx.strokeStyle="#fff6dc";
+    ring(x,y,12);
+    ctx.beginPath();
+    ctx.moveTo(x-24,y);ctx.lineTo(x+24,y);
+    ctx.moveTo(x,y-24);ctx.lineTo(x,y+24);ctx.stroke();
+  }
+  ctx.restore();
+}
+
 preferences();
 
 setupBattlefieldLayout();

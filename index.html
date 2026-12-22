@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironclad TD</title>
-    <link rel="stylesheet" href="./styles.css?v=80" />
-    <link rel="stylesheet" href="./mobile-layout.css?v=10" />
+    <link rel="stylesheet" href="./styles.css?v=82" />
+    <link rel="stylesheet" href="./mobile-layout.css?v=11" />
   </head>
   <body>
     <main id="app">
@@ -227,6 +227,7 @@
           <div class="modal-card panel">
             <div class="panel-head">
               <h2>Inventory</h2>
+              <button id="openOrders" type="button" class="secondary">Commander</button>
               <button id="closeInventory" class="close-button">Close</button>
             </div>
             <div id="loadout" class="loadout"></div>
@@ -343,6 +344,7 @@
 
         <section class="battle-wrap">
           <aside class="panel game-tools">
+            <div id="orderBar" aria-label="Commander abilities" hidden></div>
             <div class="toolScroll">
             <section id="forecast">
               <button id="scout" aria-label="Preview next wave"></button>
@@ -458,11 +460,18 @@
         </form>
       </dialog>
 
+      <dialog id="orderDialog" aria-labelledby="ordersTitle">
+        <header><div><small class="intel-tag">Commander</small><h2 id="ordersTitle">Abilities</h2></div>
+          <b id="orderCount"></b><button class="close-button" id="closeOrders">Done</button></header>
+        <p>Win the listed stage for a 10% chance to unlock its ability. Equip up to two. Cooldowns count down during combat.</p>
+        <section id="orderGrid"></section>
+      </dialog>
       <div id="resultModal" class="result-modal">
         <div class="result-card panel">
           <h2 id="resultTitle">Lost</h2>
           <div id="resultStars" class="result-stars" hidden></div>
           <div id="resultDetail"></div>
+          <div id="orderPrize" role="status" hidden></div>
           <div id="report"></div>
           <div class="result-rewards">
             <span>Gems gained <b id="resultGems">0</b></span>
@@ -480,12 +489,12 @@
       <div id="toast" class="toast"></div>
     </main>
     <script src="./stage-maps-v3.js?v=1"></script>
-    <script src="./simulation-rules.js?v=11"></script>
+    <script src="./simulation-rules.js?v=13"></script>
     <script>
       (() => {
         const loadGame = () => {
           const script = document.createElement("script");
-          script.src = "./game.js?v=105";
+          script.src = "./game.js?v=107";
           document.body.appendChild(script);
         };
         if (location.protocol === "http:" || location.protocol === "https:") {
