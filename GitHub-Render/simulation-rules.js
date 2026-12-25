@@ -392,15 +392,17 @@ function chapter(id) {
   const [recommended,hp,bossHp] = chapters[id-1];
   return {name:chapterNames[id-1],recommended,hp,bossHp,power:powerOrder[id-1]};
 }
+const lossCapPercent = 50;
 function payout(level,wave,won) {
   if(level.endless) {
     const cleared = Math.max(0,wave-1);
     return {gems:Math.floor(cleared/2)+5*Math.floor(cleared/10),coins:cleared*18,xp:cleared*24};
   }
-  // A loss on the last wave always pays exactly four fifths of a clear.
-  const f=won ? 1 : .8 * Math.pow(Math.min(1,Math.max(0,wave)/level.waves),2);
+  // Keep the quadratic wave curve and round down so no currency exceeds the cap.
+  const reached = Math.min(level.waves, Math.max(0, wave));
+  const award = full => won ? full : Math.floor(full * lossCapPercent * reached ** 2 / (100 * level.waves ** 2));
   const n=level.id;
-  return {gems:Math.round((20+5*n)*f),coins:Math.round((275+125*n)*f),xp:Math.round((150+285*n)*f)};
+  return {gems:award(20+5*n),coins:award(275+125*n),xp:award(150+285*n)};
 }
 function campaignLevel(level,{endless=false,week=0}={}) {
   const modifier = weeklyRules[week%weeklyRules.length];
@@ -560,7 +562,7 @@ function shieldGate(mob,commands) {
   if(mob.boss && mob.escaped && commands.shield)mob.escaped=false;
 }
 Object.assign(globalThis.IroncladSimulationRules,{combatStep,advanceCombat,orders,orderFor,dropRate,orderDrop,cleanOrders,newCommands,tickCommands,activeSeconds,validStrikePoint,castOrder,weaponRate,boostedStats,shieldGate});
-Object.assign(globalThis.IroncladSimulationRules,{chapter,powers,payout,campaignLevel,bossWave,encounter,wavePlan,tickBoss,weeklyRules});
+Object.assign(globalThis.IroncladSimulationRules,{chapter,powers,lossCapPercent,payout,campaignLevel,bossWave,encounter,wavePlan,tickBoss,weeklyRules});
 
 
 })();

@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironclad TD</title>
-    <link rel="stylesheet" href="./styles.css?v=81" />
-    <link rel="stylesheet" href="./mobile-layout.css?v=11" />
+    <link rel="stylesheet" href="./styles.css?v=84" />
+    <link rel="stylesheet" href="./mobile-layout.css?v=13" />
   </head>
   <body>
     <main id="app">
@@ -180,7 +180,11 @@
               </button>
               <button id="multiplayerMode" class="mode-option">
                 <b>Multiplayer</b>
-                <span>Create or join a co-op room.</span>
+                <span>Team up by code.</span>
+              </button>
+              <button id="endlessMode" class="mode-option">
+                <b>Endless</b>
+                <span>Survive alone or with friends.</span>
               </button>
             </div>
           </div>
@@ -190,16 +194,25 @@
           <div class="multiplayer-card panel">
             <div class="panel-head">
               <div>
-                <h2>Multiplayer</h2>
+                <h2 id="lobbyTitle">Multiplayer</h2>
                 <span id="connectionStatus">Offline</span>
               </div>
               <button id="closeMultiplayer" class="close-button">Close</button>
             </div>
             <div class="multiplayer-body">
-              <div class="multiplayer-actions">
+              <section id="endlessBrief" hidden>
+                <div class="endless-mark" aria-hidden="true">∞</div>
+                <div><strong id="endlessWeek"></strong><span id="endlessRules"></span></div>
+                <div class="endless-record"><span>Personal best</span><strong id="endlessBest"></strong></div>
+              </section>
+              <div id="endlessSolo" hidden>
+                <button id="resumeEndless" class="primary" hidden>Continue</button>
+                <button id="playEndless" class="primary">Play Alone</button>
+              </div>
+              <div class="multiplayer-actions" id="roomActions">
                 <button id="createRoom" class="primary">Create Code</button>
                 <form id="joinRoomForm" class="join-room">
-                  <input id="roomCodeInput" maxlength="5" autocomplete="off" placeholder="CODE" />
+                  <input id="roomCodeInput" aria-label="Room code" autocapitalize="characters" spellcheck="false" maxlength="5" autocomplete="off" placeholder="CODE" />
                   <button type="submit" class="secondary">Join</button>
                 </form>
               </div>
@@ -463,7 +476,7 @@
       <dialog id="orderDialog" aria-labelledby="ordersTitle">
         <header><div><small class="intel-tag">Commander</small><h2 id="ordersTitle">Abilities</h2></div>
           <b id="orderCount"></b><button class="close-button" id="closeOrders">Done</button></header>
-        <p>Each win on the listed stage gives a 10% chance to unlock its ability. Equip up to two and tap during a wave. Each recharges in 60 seconds of combat.</p>
+        <p>Win the listed stage for a 10% chance to unlock its ability. Equip up to two. Cooldowns count down during combat.</p>
         <section id="orderGrid"></section>
       </dialog>
       <div id="resultModal" class="result-modal">
@@ -489,12 +502,12 @@
       <div id="toast" class="toast"></div>
     </main>
     <script src="./stage-maps-v3.js?v=1"></script>
-    <script src="./simulation-rules.js?v=12"></script>
+    <script src="./simulation-rules.js?v=14"></script>
     <script>
       (() => {
         const loadGame = () => {
           const script = document.createElement("script");
-          script.src = "./game.js?v=106";
+          script.src = "./game.js?v=111";
           document.body.appendChild(script);
         };
         if (location.protocol === "http:" || location.protocol === "https:") {

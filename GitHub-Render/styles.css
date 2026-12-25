@@ -1176,7 +1176,22 @@ body.mobile-layout .battle-card-info b { font-size: 8px; }
 
 
 /* Interaction, motion, and completion polish. */
-button > *, .button-label { pointer-events: none; }
+/* The entire face is one native tap target, including text, icons and badges. */
+button, button * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+button { touch-action: manipulation; }
+button *, button::before, button::after { pointer-events: none; }
+@media (hover: none), (pointer: coarse) {
+  /* Don't move a control away from a finger on the simulated hover event. */
+  button:hover:not(:disabled), button:active:not(:disabled),
+  button.side-button:hover:not(:disabled), button.settings-button:hover:not(:disabled) {
+    transform: none;
+  }
+}
 
 .home-battle-bg {
   isolation: isolate;
@@ -1693,7 +1708,7 @@ body.mobile-layout #app .result-card h2 { margin-bottom: 10px; font-size: 32px; 
   gap: 16px;
   background: transparent;
 }
-#modeModal .mode-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+#modeModal .mode-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 #modeModal .mode-option {
   display: flex;
   flex-direction: column;
@@ -2908,10 +2923,7 @@ body.low-fx #home *,body.low-fx .modal *,body.low-fx .result-card * { animation:
 #app #levelModal .stageBoss,.weekly { font-size:var(--ui-sm); color:#9cd9f6; font-weight:700 }
 #app #levelModal .intelLink { margin-top:auto; font-size:var(--ui-sm); color:#c8dfed; background:#223744; box-shadow:none; border:1px solid #3d5361; padding:5px; min-height:30px }
 #app #levelModal .level-action { margin-top:7px }
-#app #levelModal .survival { background:linear-gradient(150deg,#292449,#161d31); border-color:#8877be }
-.survival .stageScene { background:radial-gradient(ellipse at 70% 40%,#5a4e90,#131831); color:#c8baff }
-.survival strong { font-size:54px; line-height:1; color:#c6baff }
-#app #levelModal .survival .level-action { margin-top:auto }
+
 #app #brief .stageBrief strong { color:#ffcb75 }
 .stageBrief p { margin:4px 0 12px }
 #app #brief { display:none }
@@ -2943,6 +2955,7 @@ body.low-fx #home *,body.low-fx .modal *,body.low-fx .result-card * { animation:
 #orderGrid h3 { font-size:clamp(16px,2.2vh,20px) }
 #orderGrid article small { color:var(--tint); font-weight:800; letter-spacing:.1em; font-size:10px }
 #orderGrid article svg { flex:none; width:42px; height:42px; padding:6px; color:var(--tint); background:#08142091; border:1px solid color-mix(in srgb,var(--tint) 56%,transparent); border-radius:12px }
+#gameCanvas.targeting { cursor:crosshair; touch-action:none; outline:2px solid #ffab61; outline-offset:-2px }
 #orderGrid button { margin-top:auto; font-size:13px; min-height:36px; padding:6px }
 #orderGrid button[aria-pressed=true] { color:var(--tint); border-color:var(--tint) }
 #orderGrid button:disabled { opacity:1; color:#acbeca; background:#101a24; box-shadow:none }
@@ -2959,10 +2972,74 @@ body.low-fx #home *,body.low-fx .modal *,body.low-fx .result-card * { animation:
   #app #orderDialog[open] { gap:7px }
   #orderDialog h2 { display:inline; margin-left:6px }
   #orderGrid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px }
-  #orderGrid article { padding:10px; gap:6px }
+  #orderGrid article { padding:8px; gap:4px }
+  #orderGrid article small { letter-spacing:.04em }
+  #orderGrid article p { line-height:1.24 }
   #orderGrid article svg { width:34px; height:34px }
   #orderGrid button { min-height:34px }
   #app #orderBar { margin:0 }
   #app #orderBar button { flex-direction:column; font-size:10px; gap:2px; padding:3px 0; min-height:38px }
   #app #orderBar svg { width:17px; height:17px }
+}
+
+/* The three game modes share the same card rhythm. */
+body[data-device] #app #modeModal .mode-option > span { white-space:normal; text-align:left }
+body:not(.mobile-layout) #app #modeModal > .mode-card { width:min(94vw,1000px) }
+#app #modeModal #endlessMode {
+  background:radial-gradient(ellipse at right,#6f58a047,transparent 74%),linear-gradient(145deg,#383951,#22283b);
+  border-color:#8277ad;
+}
+#app #modeModal #endlessMode::before {
+  content:"∞"; color:#cebdff; font:700 clamp(30px,4vw,45px)/1 system-ui;
+  width:1em; right:12px; transform:translateY(-54%);
+}
+#app #modeModal #endlessMode:hover { border-color:#d3c8ff }
+#app .endless-lobby .multiplayer-card { background:radial-gradient(ellipse at 82% 0%,#47396566,transparent 64%),#141f29; border-color:#716693 }
+#endlessBrief {
+  display:flex; align-items:center; gap:16px; border:1px solid #786aa0; border-radius:12px;
+  background:linear-gradient(115deg,#40395a,#252940 78%); padding:16px;
+}
+#endlessBrief .endless-mark { font:700 46px/1 system-ui; color:#d6caff; text-shadow:0 0 20px #b79cff80 }
+#endlessBrief strong,#endlessBrief span { display:block }
+#endlessBrief strong { font-size:var(--ui-md,16px); color:#f5f1ff }
+#endlessBrief span { font-size:var(--ui-sm,13px); color:#d0c9e5; margin-top:4px }
+#endlessBrief .endless-record { margin-left:auto; text-align:right; flex:none }
+#endlessBrief .endless-record strong { color:#ffda82 }
+#endlessSolo { display:flex; gap:10px }
+#endlessSolo button { flex:1 }
+#app #multiplayerModal.in-room .multiplayer-body {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); min-height:0;
+}
+#app #multiplayerModal.in-room #roomInfo { grid-column:1/-1; overflow-y:auto; max-height:53dvh }
+#app #multiplayerModal.in-room .ready-tip { margin:8px 0 0 }
+@media (max-height:540px), (max-width:800px) {
+  body.mobile-layout[data-device] #app #modeModal .mode-options { gap:9px }
+  body.mobile-layout[data-device] #app #modeModal .mode-option { padding:12px; gap:6px; justify-content:flex-start }
+  body.mobile-layout[data-device] #app #modeModal .mode-option > b { padding-right:32px }
+  body.mobile-layout[data-device] #app #modeModal .mode-option::before,
+  body.mobile-layout[data-device] #app #modeModal .mode-option::after { top:21px; font-size:18px }
+  body.mobile-layout[data-device] #app #modeModal #endlessMode::before { right:9px; font-size:27px }
+  #app #endlessBrief { padding:8px 12px; gap:10px }
+  #endlessBrief .endless-mark { font-size:32px }
+  #app #multiplayerModal .panel-head>div { display:flex; align-items:center; gap:10px }
+  #app #multiplayerModal.in-room #roomInfo { max-height:47dvh }
+  #app #multiplayerModal.in-room .room-overview { flex-direction:row; align-items:center }
+}
+@media(max-width:500px){
+  #app #modeModal .mode-options { grid-template-columns:1fr }
+  #app #modeModal .mode-card { overflow-y:auto }
+  #endlessBrief .endless-mark { display:none }
+}
+/* The server controls speed in code rooms. Keep all counters visible in short windows. */
+@media (max-width: 780px) {
+  body[data-device] #app .gamebar #speedToggle:disabled { display: none; }
+  body[data-device="desktop"] #app .gamebar:has(#speedToggle:disabled) {
+    gap: 5px; height: auto; flex-wrap: wrap;
+  }
+  body[data-device="desktop"] #app .gamebar:has(#speedToggle:disabled) .stats {
+    flex: 1 1 255px; flex-wrap: wrap; gap: 4px;
+  }
+  body[data-device="desktop"] #app .gamebar:has(#speedToggle:disabled) .stats > span {
+    font-size: 12px; padding-inline: 5px;
+  }
 }

@@ -942,6 +942,7 @@ const multiplayer = {
   lastRoomCode: null,
   simOwnerId: null,
   choosingMap: false,
+  endlessLobby: false,
   active: false,
   waveStartTimer: null,
 };
@@ -1128,10 +1129,17 @@ function toast(message, type = "info") {
 }
 
 function setButtonLabel(button, label) {
-  const text = document.createElement("span");
-  text.className = "button-label";
-  text.textContent = label;
-  button.replaceChildren(text);
+  // WebKit can lose a tap when the HUD replaces its text node between
+  // touch-down and release. Keep the same label even across countdown ticks.
+  let span = button.firstElementChild;
+  if (!span || span.className !== "button-label") {
+    span = document.createElement("span");
+    span.className = "button-label";
+    span.textContent = label;
+    button.replaceChildren(span);
+  } else if (span.firstChild.data !== label) {
+    span.firstChild.data = label;
+  }
 }
 
 function resetSellConfirmation() {
@@ -1260,11 +1268,14 @@ function updateDailyCountdown() {
 function startDailyCountdown() {
   stopDailyCountdown();
   updateDailyCountdown();
+  let day = dateKey();
   startDailyCountdown.timer = setInterval(() => {
-    updateDailyCountdown();
-    if (!dailyRewardClaimedToday()) {
+    const today = dateKey();
+    if (today !== day) {
+      day = today;
+      refreshDailyStreak();
       renderDailyRewards();
-    }
+    } else updateDailyCountdown();
   }, 1000);
 }
 
@@ -1281,7 +1292,7 @@ function renderDailyRewards() {
     ? "Today's reward is claimed. Come back tomorrow."
     : `Day ${reward.day} is ready: ${rewardLabel(reward)}.`;
   els.claimDailyReward.disabled = claimedToday;
-  els.claimDailyReward.textContent = claimedToday ? "Claimed Today" : `Claim Day ${reward.day}`;
+  setButtonLabel(els.claimDailyReward, claimedToday ? "Claimed Today" : `Claim Day ${reward.day}`);
   updateDailyCountdown();
   els.dailyRewardsGrid.innerHTML = DAILY_REWARDS.map((item) => {
     const isCurrent = !claimedToday && item.day === reward.day;
@@ -2490,25 +2501,6 @@ function updateVoteClock() {
   clock.textContent=left+"s  ·  Waiting for "+waiting+"  ·  Ties and empty votes go to a draw";
 }
 setInterval(()=>{if(multiplayer.room?.voting)updateVoteClock();},250);
-function endlessCard(voting,maxStage){
-  const card=document.createElement("article"), locked=maxStage<4;
-  const week=currentWeek(), modifier=campaign.weeklyRules[week%3];
-  const picked=voting && myPlayer()?.vote===16;
-  const voters=voting?multiplayer.room.players.filter(p=>p.vote===16):[];
-  card.className="level-card survival"+(locked?" locked":"")+(picked?" my-vote":"");
-  card.innerHTML=`<div class="level-card-main">
-    <div class="stageScene"><strong>∞</strong><span>Best · ${state.endlessBest} waves</span></div>
-    <h3>Endless</h3><div class="intel-tag">Boss every 10 waves</div>
-    <div class="weekly">This week · ${modifier}</div>
-    <p>${["Speed +8%","Enemy HP +15%","Start with 180 extra coins"][week%3]}</p>
-    <p>${locked?"Clear Stage 3 to unlock":"Earn rewards for every wave cleared."}</p>
-    </div><button class="level-action"></button>`;
-  const b=card.querySelector("button");
-  b.disabled=locked;
-  b.textContent=locked?"Locked":voting?(picked?"Voted ✓":"Vote")+(voters.length?" · "+voters.map(p=>"P"+p.slot).join(", "):""):"Play Endless";
-  b.onclick=()=>voting?chooseMultiplayerStage(16):startLevel(1,{endless:true});
-  return card;
-}
 function stageDetail(level) {
   const chapter=campaign.chapter(level.id), payout=campaign.payout(level,level.waves,true);
   const power=campaign.powers[chapter.power];
@@ -2525,7 +2517,7 @@ function stageDetail(level) {
     <b>Equipped towers</b><p>${loadout}</p>
     ${orderIntel(level.id,true)}
     <b>Clear rewards</b><p>${payout.gems} gems · ${payout.coins} coins · ${payout.xp} XP</p>
-    <p>Loss rewards increase each wave, up to 80% on wave ${level.waves}. Keep all base HP for three stars and at least half for two.</p>
+    <p>Loss rewards grow each wave, up to ${campaign.lossCapPercent}% of a win on wave ${level.waves}. Keep all base HP for three stars and at least half for two.</p>
     ${best?"Best clear · "+formatTime(best):""}</div>`,"Got it",()=>{},"");
 }
 
@@ -2575,6 +2567,12 @@ function renderLevelList() {
   }
   els.returnToMultiplayer.hidden = !multiplayerMapPick;
   els.levelModal.classList.toggle("multiplayer-map-picker", Boolean(multiplayerMapPick));
+  if (multiplayerMapPick && els.levelList.dataset.voteRoom === multiplayer.room.code &&
+      els.levelList.children.length === levelData.length) {
+    levelData.forEach((level, i) => updateStageVote(els.levelList.children[i], level.id));
+    return;
+  }
+  els.levelList.dataset.voteRoom = multiplayerMapPick ? multiplayer.room.code : "";
   els.levelList.innerHTML = "";
 
   levelData.forEach((level) => {
@@ -2616,22 +2614,9 @@ function renderLevelList() {
     btn.className = "level-action";
 
     if (multiplayerMapPick) {
-      const picked = myPlayer()?.vote === level.id;
-      const votes = voters.filter(p => p.vote === level.id);
-      const count = votes.length;
       const tally = document.createElement("div");
       tally.className = "stage-votes";
-      for (const voter of votes) {
-        const tag = playerTag(voter);
-        tag.textContent = "P" + voter.slot;
-        tag.title = voter.name;
-        tally.append(tag);
-      }
       card.append(tally);
-      btn.textContent = locked ? "Locked" : (picked ? "Voted ✓" : "Vote") + (count ? " · " + count : "");
-      btn.classList.toggle("voted", picked);
-      btn.setAttribute("aria-pressed", String(picked));
-      btn.disabled = locked;
       btn.onclick = () => chooseMultiplayerStage(level.id);
     } else {
       btn.textContent = locked ? "Locked" : state.clearedStages.has(level.id) ? "Replay" : "Play";
@@ -2640,17 +2625,60 @@ function renderLevelList() {
     }
 
     card.append(btn);
+    if (multiplayerMapPick) updateStageVote(card, level.id);
     els.levelList.append(card);
-    if(level.id===(maxStage>=4?1:3))els.levelList.append(endlessCard(multiplayerMapPick,maxStage));
   });
   scroll.scrollTop = top;
   els.levelList.scrollTop = listTop;
 }
 
+function updateStageVote(card, id) {
+  const picked = myPlayer()?.vote === id;
+  const votes = multiplayer.room.players.filter(player => player.vote === id);
+  const locked = id > multiplayer.room.maxStage;
+  card.classList.toggle("locked", locked);
+  card.classList.toggle("my-vote", picked);
+  card.querySelector(".stage-votes").replaceChildren(...votes.map(voter => {
+    const tag = playerTag(voter);
+    tag.textContent = "P" + voter.slot;
+    tag.title = voter.name;
+    return tag;
+  }));
+  const btn = card.querySelector(".level-action");
+  setButtonLabel(btn, locked ? "Locked" : (picked ? "Voted ✓" : "Vote") + (votes.length ? " · " + votes.length : ""));
+  btn.classList.toggle("voted", picked);
+  btn.setAttribute("aria-pressed", String(picked));
+  btn.disabled = locked;
+}
+
 function renderRoomInfo() {
   if (!els.roomInfo) return;
-  if (!multiplayer.room) {
-    els.roomInfo.textContent = "Create a code or enter a friend's code to start a co-op room.";
+  const inRoom=Boolean(multiplayer.room);
+  const endless=multiplayer.room?.endless ?? multiplayer.endlessLobby;
+  const locked=endless && !stageIsUnlocked(4);
+  const lobby=els.multiplayerModal;
+  lobby.classList.toggle("endless-lobby",endless);
+  lobby.classList.toggle("in-room",inRoom);
+  ui("lobbyTitle").textContent=endless?"Endless":"Multiplayer";
+  ui("endlessBrief").hidden=!endless || inRoom;
+  ui("endlessSolo").hidden=!endless || inRoom || locked;
+  ui("roomActions").hidden=inRoom || locked;
+  els.chooseMultiplayerMap.hidden=els.leaveRoom.hidden=!inRoom;
+  if (!inRoom) {
+    if(endless){
+      const rule=currentWeek()%campaign.weeklyRules.length;
+      ui("endlessWeek").textContent="This week · "+campaign.weeklyRules[rule];
+      ui("endlessRules").textContent=["Enemy speed +8%","Enemy HP +15%","180 extra starting coins"][rule]+" · Boss every 10 waves";
+      ui("endlessBest").textContent=state.endlessBest+" waves";
+      const data=locked?null:readCheckpoint(true);
+      ui("resumeEndless").hidden=!data;
+      ui("resumeEndless").textContent=data?"Continue · Wave "+(data.wave+1):"Continue";
+      ui("playEndless").textContent=data?"New Solo Run":"Play Alone";
+      ui("playEndless").className=data?"secondary":"primary";
+    }
+    els.roomInfo.textContent = locked ? "Clear Stage 3 in Solo or co-op to unlock Endless." :
+      endless ? "Play alone offline, or use a room code for 1–4 players. Everyone needs to clear Stage 3." :
+      "Create a code or enter a friend's code to start a co-op room.";
     els.chooseMultiplayerMap.disabled = true;
     els.chooseMultiplayerMap.textContent = "Ready";
     els.leaveRoom.disabled = true;
@@ -2681,13 +2709,19 @@ function renderRoomInfo() {
 
   els.roomInfo.innerHTML = `
     <div class="room-overview"><div class="room-code"><span>Room code</span><b>${escapeText(multiplayer.room.code)}</b></div>
-      <div class="room-overview-stats"><span><b>${multiplayer.room.players.length} / ${MAX_MULTIPLAYER_PLAYERS}</b> players</span><span>Max map <b>Stage ${Number(multiplayer.room.maxStage) || 1}</b></span></div></div>
+      <div class="room-overview-stats"><span><b>${multiplayer.room.players.length} / ${MAX_MULTIPLAYER_PLAYERS}</b> players</span>${endless?"<span>Boss every 10 waves</span>":"<span>Max map <b>Stage "+(Number(multiplayer.room.maxStage)||1)+"</b></span>"}</div></div>
     <div class="room-roster">${players.join("")}</div>
   `;
-  const roomCanStart = multiplayer.room.players.length >= MIN_PLAYERS_TO_START;
+  const alone=multiplayer.room.players.length===1;
+  const roomCanStart = endless || multiplayer.room.players.length >= MIN_PLAYERS_TO_START;
   els.chooseMultiplayerMap.disabled = !roomCanStart || !multiplayer.socket?.connected;
-  els.chooseMultiplayerMap.textContent = !roomCanStart ? "Waiting for teammate" : multiplayer.room.voting ? "Vote for stage" : myPlayer()?.ready ? "Unready" : "Ready";
-  els.roomInfo.insertAdjacentHTML("beforeend", '<p class="ready-tip">When everyone is ready, vote for a shared stage. Ties are drawn at random.</p>');
+  els.chooseMultiplayerMap.textContent = !roomCanStart ? "Waiting for teammate" :
+    endless && alone ? "Start Endless" : multiplayer.room.voting ? "Vote for stage" : myPlayer()?.ready ? "Unready" : "Ready";
+  const hint=document.createElement("p");
+  hint.className="ready-tip";
+  hint.textContent=endless ? alone ? "Share your code before starting, or start alone." :
+    "Endless starts as soon as everyone is ready." : "When everyone is ready, vote for a shared stage. Ties are drawn at random.";
+  els.roomInfo.append(hint);
   els.leaveRoom.disabled = false;
 }
 
@@ -2699,7 +2733,10 @@ function setConnectionStatus(text, online) {
 
 function showRoomError(message = "Invalid code. Check it and try again.") {
   if (els.roomInfo) {
-    els.roomInfo.innerHTML = `<div class="room-error">${message}</div>`;
+    const error=document.createElement("div");
+    error.className="room-error";
+    error.textContent=message;
+    els.roomInfo.replaceChildren(error);
   }
   toast(message);
 }
@@ -2739,29 +2776,28 @@ function setupMultiplayer() {
     if (multiplayer.room) toast("Connection lost. Trying to reconnect...");
   });
 
-  multiplayer.socket.on("room:created", (room, reconnectToken) => {
+  function enterRoom(room, reconnectToken, created) {
+    // A delayed reply must never attach a room to an offline run.
+    const lobbyOpen = els.multiplayerModal.classList.contains("open") && state.screen === "home";
+    if (!lobbyOpen || Boolean(room.endless) !== multiplayer.endlessLobby) {
+      multiplayer.socket.emit("room:leave");
+      if (lobbyOpen && multiplayer.endlessLobby) showRoomError("Endless rooms need a server update. You can still play alone.");
+      return;
+    }
     multiplayer.room = room;
     multiplayer.reconnectToken = reconnectToken;
     multiplayer.playerId = multiplayer.socket.id;
     multiplayer.lastRoomCode = room.code;
     sound.upgrade();
-    toast(`Room ${room.code} created`);
+    toast(created ? `Room ${room.code} created` : `Joined room ${room.code}`);
     if (els.roomCodeInput) els.roomCodeInput.value = "";
     renderRoomInfo();
-  });
-
-  multiplayer.socket.on("room:joined", (room, reconnectToken) => {
-    multiplayer.room = room;
-    multiplayer.reconnectToken = reconnectToken;
-    multiplayer.playerId = multiplayer.socket.id;
-    multiplayer.lastRoomCode = room.code;
-    sound.upgrade();
-    toast(`Joined room ${room.code}`);
-    if (els.roomCodeInput) els.roomCodeInput.value = "";
-    renderRoomInfo();
-  });
+  }
+  multiplayer.socket.on("room:created", (room, token) => enterRoom(room, token, true));
+  multiplayer.socket.on("room:joined", (room, token) => enterRoom(room, token, false));
 
   multiplayer.socket.on("room:update", (room) => {
+    if (multiplayer.room?.code !== room.code) return;
     multiplayer.room = room;
     if(room.voting)room.voteEnds=performance.now()+room.voteMs;
     if (multiplayer.active) { teamKey(); updateHud(); return; }
@@ -2816,12 +2852,13 @@ function setupMultiplayer() {
   });
 
   multiplayer.socket.on("game:start", (game) => {
+    if (!multiplayer.room || Boolean(game.endless) !== Boolean(multiplayer.room.endless)) return;
     if(ui("brief").open)ui("brief").close();
     multiplayer.choosingMap = false;
     multiplayer.active = true;
     multiplayer.simOwnerId = game.simOwnerId || multiplayer.room?.hostId || multiplayer.socket.id;
     if (startLevel(game.stageId, { multiplayer: true, game })) {
-      toast(`${game.endless?"Endless":"Stage "+game.stageId} · ${!game.voteCount?"Random map":game.tie?"Tie decided by draw":game.voteCount+" votes"}`);
+      toast(game.endless ? "Endless · Boss every 10 waves" : `Stage ${game.stageId} · ${!game.voteCount?"Random map":game.tie?"Tie decided by draw":game.voteCount+" votes"}`);
       closeModal(els.multiplayerModal);
       closeModal(els.levelModal);
       closeModal(els.modeModal);
@@ -3045,6 +3082,7 @@ function createMultiplayerRoom() {
     return toast("Not connected to the game server");
   }
   multiplayer.socket.emit("room:create", {
+    endless:multiplayer.endlessLobby,
     username: state.account || "Player",
     loadout: activeLoadout(),
     abilities: state.abilities,
@@ -3060,13 +3098,14 @@ function joinMultiplayerRoom(event) {
 
   const code = els.roomCodeInput.value.trim().toUpperCase();
   if (!code) return showRoomError("Enter a room code.");
-  if (code.length < 5) return showRoomError("Invalid code. Enter the full 5-character code.");
+  if (!/^[A-Z0-9]{5}$/.test(code)) return showRoomError("Invalid code. Enter the full 5-character code.");
 
   if (els.roomInfo) {
     els.roomInfo.innerHTML = `<div>Checking code <b>${code}</b>...</div>`;
   }
 
   multiplayer.socket.emit("room:join", {
+    endless:multiplayer.endlessLobby,
     code,
     username: state.account || "Player",
     loadout: activeLoadout(),
@@ -3300,7 +3339,7 @@ function redeemCode(event) {
     return;
   }
 
-  const reward = redeemableCodes[code];
+  const reward = Object.hasOwn(redeemableCodes, code) ? redeemableCodes[code] : null;
   if (!reward) {
     showCodeStatus("Invalid code", "error");
     return;
@@ -3327,7 +3366,9 @@ function openSoloLevels() {
   openModal(els.levelModal);
 }
 
-function openMultiplayerLobby() {
+function openMultiplayerLobby(endless=false) {
+  multiplayer.endlessLobby=multiplayer.room?.endless ?? endless;
+  els.roomCodeInput.value="";
   closeModal(els.modeModal);
   renderRoomInfo();
   openModal(els.multiplayerModal);
@@ -3392,7 +3433,6 @@ function startLevel(id, options = {}) {
   multiplayer.active = Boolean(options.multiplayer);
   checkpointLoadout = options.checkpoint?.loadout || null;
   pausedSolo = false;
-  autoDelay = 0;
   cancelPlan();
   coaching = !endless && !options.multiplayer && id === 1 && !options.checkpoint && localStorage.getItem(profileKey("tutorial")) !== "done";
   clearTimeout(multiplayer.waveStartTimer);
@@ -3401,11 +3441,11 @@ function startLevel(id, options = {}) {
   state.remainder=0;
   state.commands=campaign.newCommands();
   const saved=options.checkpoint;
-  state.battleOrders=options.multiplayer ? myPlayer()?.orders||[] :
+  state.battleOrders=options.multiplayer ? campaign.cleanOrders(myPlayer()?.orders,state.abilities).slice(0,2) :
     campaign.cleanOrders(saved?.orders??state.orders,state.abilities).slice(0,2);
   if(Array.isArray(saved?.casts)) {
     for(const {id,left} of saved.casts) {
-      if(state.battleOrders.includes(id) && left>0 && left<=campaign.orderCooldown)
+      if(state.battleOrders.includes(id) && left>0 && left<=campaign.orderFor(id).cooldown)
         state.commands.casts.push({id,left,slot:0});
     }
     campaign.tickCommands(state.commands,0);
@@ -3438,12 +3478,13 @@ function startLevel(id, options = {}) {
   state.volcanoFx = { timer: 26 + Math.random() * 10, blobs: [], pools: [], flash: 0 };
   state.gameSpeed = !options.multiplayer && localStorage.getItem("td-speed") === "2" ? 2 : 1;
   if (els.speedToggle) {
-    els.speedToggle.textContent = `Speed: x${state.gameSpeed}`;
+    setButtonLabel(els.speedToggle, `Speed: x${state.gameSpeed}`);
     els.speedToggle.disabled = Boolean(options.multiplayer);
   }
   if (options.game?.towers?.length) {
     syncPlacedTowersFromGame(options.game.towers);
   }
+  scheduleAutoWave();
   els.gameTitle.textContent = endless?"Endless":level.name;
   renderBattleLoadout();
   updateHud();
@@ -3558,8 +3599,8 @@ function updateSelectedInfo() {
   els.selectedInfo.classList.toggle("has-selection", Boolean(accentTower));
   if (state.selectedPlaced) {
     const tower = state.selectedPlaced;
-    const current = campaign.boostedStats(combatStatsForTower(tower),state.commands);
-    const next = campaign.boostedStats(combatStatsForTower({ ...tower, level: tower.level + 1 }),state.commands);
+    const current = campaign.boostedStats(combatStatsForTower(tower),state.commands,tower);
+    const next = campaign.boostedStats(combatStatsForTower({ ...tower, level: tower.level + 1 }),state.commands,tower);
     const isSupport = tower.kind === "support";
     const supportBuffLabel = supportBuffStatLabel(tower);
     const supportBuffCurrent = supportBuffValueText(tower, current);
@@ -3980,10 +4021,10 @@ function update(dt) {
   const ready = state.spawns.filter((spawn) => spawn.t <= 0);
   state.spawns = state.spawns.filter((spawn) => spawn.t > 0);
   ready.forEach(spawnMob);
-  if(state.runningWave)campaign.tickCommands(state.commands,dt);
   campaign.tickBoss(state,dt,spawnMob);
 
   for (const mob of state.mobs) {
+    if(mob.hp<=0)continue;
     mob.prevX = mob.x;
     mob.prevY = mob.y;
     mob.prevProgress = mobPathProgress(mob);
@@ -3992,6 +4033,7 @@ function update(dt) {
       damageMob(mob, dealt, mob.dotOwnerId, state.stats, mob.dotSource);
       mob.dot = Math.max(0, mob.dot - 14 * dt);
     }
+    if(mob.hp<=0)continue;
     mob.slowTimer -= dt;
     mob.poisonTimer = Math.max(0, (mob.poisonTimer || 0) - dt);
     mob.burnTimer = Math.max(0, (mob.burnTimer || 0) - dt);
@@ -3999,6 +4041,7 @@ function update(dt) {
     mob.voidTimer = Math.max(0, (mob.voidTimer || 0) - dt);
     const speed = mob.speed * (1-state.commands.slow/100) * (mob.slowTimer > 0 ? mob.slowFactor : 1);
     moveMob(mob, speed * dt);
+    campaign.shieldGate(mob,state.commands);
     mob.progress = calculateMobPathProgress(mob);
   }
 
@@ -4008,7 +4051,7 @@ function update(dt) {
       state.baseHp = 0;
     } else {
       const damage = escaped.reduce((sum, mob) => sum + baseDamageForEscapedMob(mob), 0);
-      state.baseHp = Math.max(0, state.baseHp - damage);
+      if(!state.commands.shield)state.baseHp = Math.max(0, state.baseHp - damage);
     }
     state.mobs = state.mobs.filter((mob) => !mob.escaped);
     if (state.baseHp <= 0) return loseLevel();
@@ -4037,6 +4080,7 @@ function update(dt) {
     state.shots.splice(0, state.shots.length - MAX_ACTIVE_SHOTS);
   }
 
+  if(state.runningWave)campaign.tickCommands(state.commands,dt);
   const dead = state.mobs.filter((mob) => mob.hp <= 0);
   if (dead.length) {
     state.kills += dead.length;
@@ -4071,7 +4115,7 @@ function update(dt) {
     if (state.wave >= state.currentLevel.waves) winLevel();
     else if (!multiplayer.active) {
       checkpoint();
-      autoDelay = autoWave ? 6 : 0;
+      scheduleAutoWave();
     }
   }
   updateHudThrottled(dt);
@@ -4374,8 +4418,9 @@ function updateTower(tower, dt) {
   if (tower.kind === "support") return;
   if (tower.kind === "income" && (!state.runningWave || state.wave < 1)) return;
   if (tower.kind === "summon" && (!state.runningWave || state.wave < 1)) return;
-  tower.cooldown -= dt;
-  const stats = campaign.boostedStats(combatStatsForTower(tower),state.commands);
+  tower.cooldown -= dt * campaign.weaponRate(tower,state.commands);
+  const baseStats = combatStatsForTower(tower);
+  const stats = tower.id==="orbital" ? campaign.boostedStats(baseStats,state.commands,tower) : baseStats;
   if (tower.kind === "summon" && tower.cooldown <= 0) {
     spawnSoldier(tower, stats);
     tower.cooldown = stats.reload;
@@ -4513,7 +4558,7 @@ function soldierGunDamage(damage) {
 
 function updateSoldiers(dt) {
   for (const soldier of state.soldiers) {
-    soldier.cooldown -= dt;
+    soldier.cooldown -= dt * (1+state.commands.haste/100);
     const collision = soldierCollisionTarget(soldier);
     if (collision) {
       resolveSoldierCollision(soldier, collision);
@@ -4814,13 +4859,13 @@ function draw() {
     ctx.translate((Math.random() - 0.5) * 2 * state.shakePower * k, (Math.random() - 0.5) * 2 * state.shakePower * k);
   }
   drawMap();
-  drawCommandEffects();
   if (!reducedFx) drawLavaPools();
   drawSelectedRange();
   drawPlacementPreview();
   state.placed.forEach(drawTower);
   state.soldiers.forEach(drawSoldier);
   state.mobs.forEach(drawMob);
+  drawCommandEffects();
   for(const mob of state.mobs) if(mob.boss || mob.elite || mob===state.hoveredMob)drawMobNameLabel(mob);
   (reducedFx ? state.shots.slice(-20) : state.shots).forEach(drawShot);
   if (multiplayer.active) {
@@ -8554,7 +8599,7 @@ function placeOrSelect(clientX, clientY, confirmed = false) {
     tray.hidden = false;
     tray.classList.toggle("above", y > canvas.height * .68 && !coaching);
     ui("confirmBuild").disabled = !placement.ok;
-    ui("confirmBuild").textContent = placement.ok ? "Build · " + tower.cost : "Blocked";
+    setButtonLabel(ui("confirmBuild"), placement.ok ? "Build · " + tower.cost : "Blocked");
     if (!placement.ok) toast(placement.message);
     coachStep();
     return;
@@ -8859,7 +8904,7 @@ function loseLevel() {
 }
 
 function showResult(result, gems, xp, coins = 0, stars = 0) {
-  if (!multiplayer.active && guestCurrent()) localStorage.removeItem(profileKey("checkpoint"));
+  if (!multiplayer.active && guestCurrent()) localStorage.removeItem(checkpointKey(state.currentLevel.endless));
   cancelPlan();
   autoDelay = 0;
   if (coaching) finishCoach();
@@ -8869,7 +8914,7 @@ function showResult(result, gems, xp, coins = 0, stars = 0) {
   els.resultTitle.textContent = level.endless?"Endless · "+(state.wave-1)+" cleared":result;
   ui("resultDetail").textContent=level.endless?"Best · "+state.endlessBest+" waves":result==="Won"?
     "Stage "+level.id+" · Full clear reward":
-    "Wave "+state.wave+" / "+level.waves+" · "+(state.wave===level.waves?"80% of clear rewards":"Partial rewards");
+    "Wave "+state.wave+" / "+level.waves+" · "+(state.wave===level.waves?campaign.lossCapPercent+"% of clear rewards (rounded down)":"Partial rewards");
   showOrderPrize(level,result==="Won");
   els.resultGems.textContent = gems;
   els.resultXp.textContent = xp;
@@ -8948,7 +8993,7 @@ if (els.speedToggle) {
   els.speedToggle.onclick = () => {
     state.gameSpeed = state.gameSpeed === 2 ? 1 : 2;
     localStorage.setItem("td-speed", String(state.gameSpeed));
-    els.speedToggle.textContent = `Speed: x${state.gameSpeed}`;
+    setButtonLabel(els.speedToggle, `Speed: x${state.gameSpeed}`);
   };
 }
 function leaveMatch() {
@@ -8962,7 +9007,8 @@ function leaveMatch() {
 }
 function confirmExit() {
   const team=multiplayer.active;
-  ui("exitSummary").textContent=team?"You’ll leave the room. Your team can continue without you.":state.runningWave?
+  const lastPlayer = team && multiplayer.room?.players.length === 1;
+  ui("exitSummary").textContent=lastPlayer ? "Leaving closes this room. You won’t be able to resume this run." : team?"You’ll leave the room. Your team can continue without you.":state.runningWave?
     "Save & Exit restarts this wave from its checkpoint. Abandon Match deletes this run.":
     "Save your current defences or abandon this run and remove its checkpoint.";
   ui("saveExit").hidden=team;
@@ -8978,14 +9024,25 @@ els.exitMatch.addEventListener("close", () => {
     if(!guestCurrent() || !state.checkpointReady)return toast("No current checkpoint. Keep playing or abandon this run.");
     leaveMatch();
   }else if(action==="leave"){
-    if(!multiplayer.active && guestCurrent())localStorage.removeItem(profileKey("checkpoint"));
+    if(!multiplayer.active && guestCurrent())localStorage.removeItem(checkpointKey(state.currentLevel.endless));
     leaveMatch();
   }
 });
 els.openLevels.onclick = () => multiplayer.room ? openMultiplayerLobby() : openModal(els.modeModal);
 els.closeMode.onclick = () => closeModal(els.modeModal);
 els.soloMode.onclick = offerContinue;
-els.multiplayerMode.onclick = openMultiplayerLobby;
+els.multiplayerMode.onclick = () => openMultiplayerLobby();
+document.getElementById("endlessMode").onclick = () => openMultiplayerLobby(true);
+document.getElementById("resumeEndless").onclick = () => {
+  const data=readCheckpoint(true);
+  if(data && !multiplayer.room)resumeRun(data);
+  else renderRoomInfo();
+};
+document.getElementById("playEndless").onclick = () => {
+  const start=()=>{if(!multiplayer.room && stageIsUnlocked(4))startLevel(1,{endless:true});};
+  if(readCheckpoint(true))briefing("Endless","Start a new run?","This replaces your saved Endless run. Your campaign checkpoint stays safe.","New Run",start,"Cancel");
+  else start();
+};
 els.closeLevels.onclick = () => {
   multiplayer.choosingMap = false;
   closeModal(els.levelModal);
@@ -9224,6 +9281,14 @@ function inspectAt(clientX, clientY, touch = false) {
 
 canvas.addEventListener("pointerdown", event => {
   suppressTouchClickUntil = 0;
+  if(strikeAim){
+    if(event.isPrimary && event.button===0){
+      strikeAim.pointer=event.pointerId;
+      strikeAim.point=strikePoint(event);
+      canvas.setPointerCapture(event.pointerId);
+    }
+    return;
+  }
   if (event.pointerType !== "touch" || !event.isPrimary) return;
   clearTouchPreview();
   canvas.setPointerCapture(event.pointerId);
@@ -9244,6 +9309,10 @@ canvas.addEventListener("pointerdown", event => {
   }, 320);
 });
 canvas.addEventListener("pointermove", event => {
+  if(strikeAim){
+    if(event.isPrimary)strikeAim.point=strikePoint(event);
+    return;
+  }
   const finger = touchPreview;
   if (!finger || event.pointerId !== finger.id) return;
   if (Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < 4) return;
@@ -9255,6 +9324,12 @@ canvas.addEventListener("pointermove", event => {
   else inspectAt(finger.x, finger.y, true);
 });
 function finishTouchPreview(event) {
+  if(strikeAim?.pointer===event.pointerId){
+    const point=strikePoint(event);
+    cancelStrike();
+    if(event.type==="pointerup" && campaign.validStrikePoint(point))useOrder(11,point);
+    return;
+  }
   if (touchPreview?.id !== event.pointerId) return;
   if (touchPreview.held || event.type !== "pointerup") suppressTouchClickUntil = performance.now() + 800;
   clearTouchPreview();
@@ -9263,14 +9338,15 @@ canvas.addEventListener("pointerup", finishTouchPreview);
 canvas.addEventListener("pointercancel", finishTouchPreview);
 canvas.addEventListener("lostpointercapture", finishTouchPreview);
 canvas.addEventListener("click", event => {
-  if (performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
+  if (!strikeAim && performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
 });
 canvas.addEventListener("mousemove", event => {
-  if (planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
+  if (strikeAim || planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
   updatePlacementPreview(event.clientX, event.clientY);
   inspectAt(event.clientX, event.clientY);
 });
 canvas.addEventListener("mouseleave", () => {
+  if(strikeAim)strikeAim.point=null;
   if (!touchPreview) clearTouchPreview();
 });
 
@@ -9350,7 +9426,7 @@ deleteDialog.addEventListener("cancel", event => {
 deleteDialog.addEventListener("close", () => { deletePassword.value = ""; });
 
 function clearDeletedProfile(outbox) {
-  const keys = [profileKey("checkpoint"), profileKey("tutorial"), outbox];
+  const keys = [profileKey("checkpoint"), profileKey("endless-checkpoint"), profileKey("tutorial"), outbox];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
     if (key?.startsWith(outbox + ":backup:") && /^\d+$/.test(key.slice(outbox.length + 8))) keys.push(key);
@@ -9428,6 +9504,7 @@ function briefing(kind, title, body, label, action, back = "Back", onBack = () =
   ui("briefBody").scrollTop=0;
 }
 function freezeSolo() {
+  cancelStrike();
   if (state.screen !== "game" || multiplayer.active || state.levelEnded) return;
   pausedSolo = true;
   sound.supportHum(false, false);
@@ -9459,7 +9536,7 @@ function checkpoint() {
     towers: state.placed.map(({id,uid,level,x,y,mode,cooldown,spawnPathIndex}) => ({id,uid,level,x,y,mode,cooldown,spawnPathIndex})),
   };
   state.checkpointReady=false;
-  try { localStorage.setItem(profileKey("checkpoint"), JSON.stringify(data)); state.checkpointReady=true;return true; }
+  try { localStorage.setItem(checkpointKey(data.endless), JSON.stringify(data)); state.checkpointReady=true;return true; }
   catch { toast("Storage full. Could not save this checkpoint."); }
 }
 function resumeRun(data) {
@@ -9468,23 +9545,41 @@ function resumeRun(data) {
   state.placed = data.towers.map(item => ({...towerById(item.id), ...item}));
   state.soldiers = data.soldiers.map(item => ({...item, owner: state.placed.find(t => t.uid === item.ownerUid)})).filter(s => s.owner);
   coaching = false;
-  autoDelay = 0;
+  scheduleAutoWave();
   renderBattleLoadout();
   updateHud();
-  toast("Checkpoint restored · Start the next wave when ready");
+  toast(autoDelay ? "Checkpoint restored · Auto on" : "Checkpoint restored · Start the next wave when ready");
+}
+function checkpointKey(endless) {
+  return profileKey(endless?"endless-checkpoint":"checkpoint");
+}
+function readCheckpoint(endless) {
+  let data;
+  try {
+    // Older versions used a single slot for campaign and Endless.
+    const old=JSON.parse(localStorage.getItem(checkpointKey(false)));
+    if(old?.endless){
+      const key=checkpointKey(true);
+      if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify(old));
+      localStorage.removeItem(checkpointKey(false));
+    }
+    data=endless ? JSON.parse(localStorage.getItem(checkpointKey(true))) : old;
+  } catch { return null; }
+  if (!data || Boolean(data.endless)!==endless || !levelData[data.stage-1] || !stageIsUnlocked(data.stage)
+      || (endless && !stageIsUnlocked(4))
+      || !Array.isArray(data.loadout) || !data.loadout.length || !data.loadout.every(id => state.unlocked.has(id))
+      || !Number.isInteger(data.wave) || data.wave < 0 || (!endless && data.wave >= levelData[data.stage-1].waves)
+      || !Array.isArray(data.towers) || !data.towers.every(t => t && data.loadout.includes(t.id))
+      || !Array.isArray(data.soldiers) || !data.stats?.towers || !data.stats.players) return null;
+  return data;
 }
 function offerContinue() {
   if (multiplayer.room) return toast("Leave your co-op room before starting solo.");
   closeModal(els.modeModal);
-  let data;
-  try { data = JSON.parse(localStorage.getItem(profileKey("checkpoint"))); } catch {}
-  if (!data || !levelData[data.stage-1] || !stageIsUnlocked(data.stage)
-      || !Array.isArray(data.loadout) || !data.loadout.length || !data.loadout.every(id => state.unlocked.has(id))
-      || !Number.isInteger(data.wave) || data.wave < 0 || (!data.endless && data.wave >= levelData[data.stage-1].waves)
-      || !Array.isArray(data.towers) || !data.towers.every(t => t && data.loadout.includes(t.id))
-      || !Array.isArray(data.soldiers) || !data.stats?.towers || !data.stats.players) return openSoloLevels();
-  briefing("Saved battle · On this device", data.endless?"Endless":levelData[data.stage-1].name,
-    `<strong>Wave ${data.wave + 1} / ${data.endless?"∞":levelData[data.stage-1].waves}</strong> · ${data.baseHp} HP · ${Math.floor(data.coins)} coins<br>Starting another solo battle replaces this checkpoint.`,
+  const data=readCheckpoint(false);
+  if(!data)return openSoloLevels();
+  briefing("Saved battle · On this device", levelData[data.stage-1].name,
+    `<strong>Wave ${data.wave + 1} / ${levelData[data.stage-1].waves}</strong> · ${data.baseHp} HP · ${Math.floor(data.coins)} coins<br>Starting another solo battle replaces this checkpoint.`,
     "Continue", () => resumeRun(data), "Choose stage", openSoloLevels);
 }
 
@@ -9493,7 +9588,7 @@ function preferences() {
   ui("lowFx").querySelector("b").textContent = reducedFx ? "On" : "Off";
   ui("lowFx").classList.toggle("on", reducedFx);
   ui("autoWave").setAttribute("aria-pressed", String(autoWave));
-  ui("autoWave").textContent = autoWave ? "Auto on" : "Auto off";
+  setButtonLabel(ui("autoWave"), autoWave ? "Auto on" : "Auto off");
 }
 ui("lowFx").onclick = () => {
   reducedFx = !reducedFx;
@@ -9502,7 +9597,7 @@ ui("lowFx").onclick = () => {
 };
 ui("autoWave").onclick = () => {
   autoWave = !autoWave;
-  autoDelay = autoWave && state.wave && !state.runningWave ? 6 : 0;
+  scheduleAutoWave();
   localStorage.setItem("td-auto", autoWave ? "1" : "0");
   preferences();
   updateHud();
@@ -9524,11 +9619,11 @@ function coachStep() {
   const line = !state.placed.length
     ? !state.selectedTowerType ? "1 / 5   Choose a tower you can afford from the left."
       : planned && !planned.ok ? "2 / 5   Blocked. Tap a clear patch beside the road." : planned ? "2 / 5   Check the range, then tap Build." : "2 / 5   Pick open ground beside the road."
-    : !state.wave ? "3 / 5   Start Wave to defend the base."
+    : !state.wave ? (autoDelay ? "3 / 5   Auto will start the first wave." : "3 / 5   Start Wave to defend the base.")
       : !state.selectedPlaced ? "4 / 5   Select your tower to inspect or upgrade it."
         : "5 / 5   Upgrade with battle coins or sell for a refund. Gems unlock towers in Inventory.";
   if (ui("coach").firstElementChild.textContent !== line) ui("coach").firstElementChild.textContent = line;
-  ui("skipCoach").textContent = line.startsWith("5") ? "Done" : "Skip";
+  setButtonLabel(ui("skipCoach"), line.startsWith("5") ? "Done" : "Skip");
 }
 function scoutWave() {
   const level = state.currentLevel, next = state.wave + 1;
@@ -9555,6 +9650,12 @@ function requestWave() {
   }
   beginWave();
 }
+function scheduleAutoWave() {
+  // Wave zero is the build phase before the first wave.
+  const ready = !multiplayer.active && !state.runningWave && !state.levelEnded &&
+    !state.pendingWaveStart && !state.awaitingRemoteWave && state.wave < state.currentLevel.waves;
+  autoDelay = autoWave && ready ? 6 : 0;
+}
 function tickAuto(dt) {
   if (!autoDelay || !autoWave || multiplayer.active || state.runningWave || state.levelEnded || planned || state.selectedTowerType) return;
   autoDelay = Math.max(0, autoDelay - Math.min(dt, 0.25));
@@ -9580,14 +9681,14 @@ function battleControls() {
   const scout = ui("scout");
   scout.disabled = next > state.currentLevel.waves || state.pendingWaveStart || state.awaitingRemoteWave;
   scout.classList.toggle("boss", boss);
-  scout.textContent = next > state.currentLevel.waves ? "Final wave" : boss ? "☠ Boss intel" : "Scout " + next;
+  setButtonLabel(scout, next > state.currentLevel.waves ? "Final wave" : boss ? "☠ Boss intel" : "Scout " + next);
   ui("autoWave").hidden = multiplayer.active;
   if (multiplayer.active) {
     const players = multiplayer.room?.players || [];
-    els.startWave.textContent = busy ? "In battle" : `${myPlayer()?.ready ? "Unready" : "Ready"} ${players.filter(p=>p.ready).length}/${players.length}`;
+    setButtonLabel(els.startWave, busy ? "In battle" : players.length === 1 ? "Start Wave" : `${myPlayer()?.ready ? "Unready" : "Ready"} ${players.filter(p=>p.ready).length}/${players.length}`);
   } else {
-    ui("autoWave").textContent = !autoWave ? "Auto off" : autoDelay && state.selectedTowerType ? "Auto held" : "Auto on";
-    els.startWave.textContent = busy ? "In battle" : autoDelay && !state.selectedTowerType ? "Start · " + Math.ceil(autoDelay) : boss ? "Boss wave" : "Start Wave";
+    setButtonLabel(ui("autoWave"), !autoWave ? "Auto off" : autoDelay && state.selectedTowerType ? "Auto held" : "Auto on");
+    setButtonLabel(els.startWave, busy ? "In battle" : autoDelay && !state.selectedTowerType ? "Start · " + Math.ceil(autoDelay) : boss ? "Boss wave" : "Start Wave");
   }
   coachStep();
 }
@@ -9605,6 +9706,7 @@ ui("targetMode").onchange = event => {
   tower.target = null;
 };
 function cancelPlan() {
+  cancelStrike();
   planned = null;
   ui("buildTray").hidden = true;
   state.previewX = state.previewY = null;
@@ -9649,23 +9751,19 @@ function battleReport() {
   }
 }
 const orderPaths={
-  chevrons:"M4 13l8-7 8 7M4 20l8-7 8 7M12 2v4",
+  shield:"M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 6v12M7 10h10",
   snow:"M12 2v20M3 7l18 10M3 17L21 7M9 4l3 3 3-3M9 20l3-3 3 3",
   target:"M12 5a7 7 0 1 0 .01 0M12 2v6m0 8v6M2 12h6m8 0h6M12 11v2",
-  lock:"M6 11V8a6 6 0 0 1 12 0v3M4 11h16v8l-8 3-8-3zM12 14v4",
-  flame:"M11 2c7 6 0 6 6 10l2-4q6 14-7 14Q0 21 5 9l2 4q4-4 4-11zM12 14l-2 5 2 3 3-3z",
-  storm:"M2 6h13q4-5 6 0t-6 3M4 12h10q5 0 3 6t-4-1M2 17h5l-2 4",
   bolt:"M14 2 4 14h7l-1 8 10-13h-7z",
-  eclipse:"M15 3A9.3 9.3 0 1 0 21 15Q9 16 15 3ZM17 8h5m-2.5-2.5v5"
 };
 function orderIcon(order) {
   return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+orderPaths[order.icon]+'"/></svg>';
 }
 function orderText(order) {
-  const modifiers=[];
-  if(order.slow)modifiers.push("Slow enemies by "+order.slow+"%");
-  if(order.damage)modifiers.push("+"+order.damage+"% attack tower damage");
-  return (order.blast?"Hit all enemies for "+order.blast+"% of current HP. ":"")+modifiers.join(" · ")+" for "+order.duration+"s.";
+  if(order.radius)return "Strike a target area for "+order.hit+"% of max HP, or "+order.bossHit+"% against bosses.";
+  if(order.shield)return "Block base damage for "+order.duration+"s. Bosses wait at the gate.";
+  if(order.slow)return "Slow all enemies by "+order.slow+"% for "+order.duration+"s.";
+  return "Increase tower attack speed by "+order.haste+"% for "+order.duration+"s.";
 }
 function orderIntel(id,detailed) {
   const order=campaign.orderFor(id);
@@ -9694,7 +9792,7 @@ function renderOrders() {
     const card=document.createElement("article");
     card.style.setProperty("--tint",color);
     card.classList.toggle("equipped",equipped);
-    card.innerHTML='<div>'+orderIcon(order)+'<div><small>STAGE '+id+'</small><h3>'+name+
+    card.innerHTML='<div>'+orderIcon(order)+'<div><small>STAGE '+id+' · '+order.cooldown+'s cooldown</small><h3>'+name+
       '</h3></div></div><p>'+orderText(order)+'</p><button class="secondary" type="button"></button>';
     const b=card.querySelector("button");
     const full=!equipped && state.orders.length>=2;
@@ -9710,7 +9808,7 @@ function renderOrders() {
       save();
       renderOrders();
       grid.scrollTop=top;
-      grid.children[id-8]?.querySelector("button").focus({preventScroll:true});
+      grid.children[campaign.orders.indexOf(order)]?.querySelector("button").focus({preventScroll:true});
     };
     grid.append(card);
   }
@@ -9722,10 +9820,34 @@ ui("openOrders").onclick=()=>{
 };
 ui("closeOrders").onclick=()=>ui("orderDialog").close();
 
+let strikeAim=null;
+function strikePoint(event) {
+  const rect=canvas.getBoundingClientRect();
+  return {x:(event.clientX-rect.left)*canvas.width/rect.width,
+    y:(event.clientY-rect.top)*canvas.height/rect.height};
+}
+function cancelStrike() {
+  if(!strikeAim)return;
+  if(strikeAim.pointer!=null)suppressTouchClickUntil=performance.now()+800;
+  strikeAim=null;
+  canvas.classList.remove("targeting");
+}
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape" && strikeAim){cancelStrike();updateOrderBar();}
+});
 function commandFeedback(id,prefix="") {
   const order=campaign.orderFor(id);
-  toast(prefix+order.name+" · "+order.duration+"s","reward");
+  toast(prefix+order.name+(order.duration?" · "+order.duration+"s":""),"reward");
   sound.coins();
+}
+function useOrder(id,point) {
+  if(!state.runningWave || state.levelEnded || pausedSolo || els.exitMatch.open || ui("brief").open)return;
+  if(multiplayer.active){
+    if(multiplayer.socket?.connected)multiplayer.socket.emit("order:cast",point?{id,x:point.x,y:point.y}:id);
+  }else if(campaign.castOrder(state,0,state.battleOrders,id,point)) {
+    commandFeedback(id);
+    updateHud();
+  }
 }
 function renderOrderBar() {
   const bar=ui("orderBar");
@@ -9735,18 +9857,25 @@ function renderOrderBar() {
     const order=campaign.orderFor(id);
     const button=document.createElement("button");
     button.style.setProperty("--tint",order.color);
-    button.title=orderText(order);
+    button.title=order.name+" · "+orderText(order)+" "+order.cooldown+"s cooldown";
     button.innerHTML=orderIcon(order)+"<span></span>";
     button.onclick=()=>{
-      if(!state.runningWave || state.levelEnded || pausedSolo || els.exitMatch.open || ui("brief").open)return;
-      if(multiplayer.active){
-        if(multiplayer.socket?.connected)multiplayer.socket.emit("order:cast",id);
+      if(order.radius) {
+        if(strikeAim)cancelStrike();
+        else {
+          cancelPlan();
+          clearTouchPreview();
+          state.selectedTowerType=state.selectedPlaced=null;
+          renderBattleLoadout();
+          strikeAim={point:null,pointer:null};
+          canvas.classList.add("targeting");
+          toast("Aim on the map · Release to strike");
+        }
+        updateHud();
         return;
       }
-      if(campaign.castOrder(state,0,state.battleOrders,id)){
-        commandFeedback(id);
-        updateHud();
-      }
+      cancelStrike();
+      useOrder(id);
     };
     bar.append(button);
   }
@@ -9754,47 +9883,80 @@ function renderOrderBar() {
 function updateOrderBar() {
   if(!state.battleOrders?.length)return;
   const slot=multiplayer.active?myPlayer()?.slot:0;
-  const ready=state.runningWave && !state.levelEnded && state.mobs.some(m=>m.hp>0);
+  const ready=state.runningWave && !state.levelEnded && state.mobs.some(m=>m.hp>0) &&
+    (!multiplayer.active || multiplayer.socket?.connected);
+  if(!ready || els.exitMatch.open || ui("brief").open)cancelStrike();
   state.battleOrders.forEach((id,index)=>{
     const order=campaign.orderFor(id),button=ui("orderBar").children[index];
-    const left=state.commands.casts.find(c=>c.slot===slot && c.id===id)?.left||0;
-    const duration=left-campaign.orderCooldown+order.duration;
-    button.disabled=!ready || left>0 || (multiplayer.active&&!multiplayer.socket?.connected);
-    button.classList.toggle("casting",duration>0);
-    const label=duration>0?"▶ "+Math.ceil(duration)+"s":left>0?Math.ceil(left)+"s":order.name;
+    const cast=state.commands.casts.find(c=>c.slot===slot && c.id===id);
+    const duration=cast?campaign.activeSeconds(cast):0;
+    const aiming=!!(order.radius && strikeAim);
+    button.disabled=!ready || !!cast;
+    button.classList.toggle("casting",duration>0 || aiming);
+    const label=aiming?"Cancel":duration>0?"▶ "+Math.ceil(duration-1e-8)+"s":
+      cast?Math.ceil(cast.left-1e-8)+"s":order.shield?"Shield":order.name;
     const span=button.querySelector("span");
     if(span.textContent!==label) {
       span.textContent=label;
-      button.setAttribute("aria-label",order.name+(left?" · "+label.replace("▶","Active"):""));
+      button.setAttribute("aria-label",aiming?"Cancel Airstrike":order.name+(cast?" · "+label.replace("▶","Active"):""));
     }
   });
 }
 function drawCommandEffects() {
-  if(!state.commands?.casts.length)return;
-  const active=state.commands.casts.filter(c=>c.left>campaign.orderCooldown-campaign.orderFor(c.id).duration);
-  if(!active.length)return;
-  const cast=active.reduce((a,b)=>a.left>b.left?a:b);
-  const order=campaign.orderFor(cast.id);
+  if(!state.commands?.casts.length && !strikeAim)return;
+  const motion=!reducedFx && !reducedMotion.matches;
   ctx.save();
-  ctx.strokeStyle=order.color;
-  ctx.globalAlpha=.7;
-  ctx.lineWidth=4;
-  ctx.strokeRect(2,2,canvas.width-4,canvas.height-4);
-  if(!reducedFx && !reducedMotion.matches) {
-    const elapsed=campaign.orderCooldown-cast.left;
-    if(elapsed<.65) {
-      ctx.globalAlpha=.55*(1-elapsed/.65);
-      ctx.beginPath();ctx.arc(500,325,elapsed*950,0,Math.PI*2);ctx.stroke();
-    }
+  function ring(x,y,rx,ry=rx){
+    ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.stroke();
+  }
+  const shown=new Set();
+  for(const cast of state.commands.casts){
+    const order=campaign.orderFor(cast.id);
+    if(!order)continue;
+    const elapsed=order.cooldown-cast.left;
+    ctx.strokeStyle=ctx.fillStyle=order.color;
     ctx.lineWidth=2.5;
-    ctx.globalAlpha=.6+.18*Math.cos(5*elapsed);
-    if(state.commands.slow)for(const m of state.mobs) {
-      ctx.beginPath();ctx.ellipse(m.x,m.y+7,m.boss?36:17,8,0,0,Math.PI*2);ctx.stroke();
+    if(order.radius){
+      if(elapsed>=.7 || !campaign.validStrikePoint(cast))continue;
+      ctx.globalAlpha=.35*(1-elapsed/.7);
+      ring(cast.x,cast.y,order.radius);
+      ctx.fill();
+      ctx.globalAlpha=.9*(1-elapsed/.7);
+      ctx.lineWidth=6;
+      ring(cast.x,cast.y,order.radius*(motion ? .25+elapsed : .85));
+      continue;
     }
-    if(state.commands.damage)for(const t of state.placed) {
-      if(["income","support","summon"].includes(t.kind))continue;
-      ctx.beginPath();ctx.ellipse(t.x,t.y+6,34,20,0,0,Math.PI*2);ctx.stroke();
+    if(!campaign.activeSeconds(cast) || shown.has(order.id))continue;
+    shown.add(order.id);
+    ctx.globalAlpha=motion ? .62+.16*Math.cos(5*elapsed) : .65;
+    if(order.shield){
+      ctx.lineWidth=5;
+      ring(BASE_POINT[0],BASE_POINT[1],76,90);
+      ctx.globalAlpha=.16;
+      ctx.fill();
+    }else if(order.slow){
+      for(const m of state.mobs)ring(m.x,m.y+7,m.boss?36:17,8);
+    }else if(order.haste){
+      for(const t of state.placed)if(campaign.weaponRate(t,state.commands)>1)ring(t.x,t.y+6,34,20);
     }
+  }
+  if(strikeAim && campaign.validStrikePoint(strikeAim.point)){
+    const {x,y}=strikeAim.point;
+    const {radius,color}=campaign.orderFor(11);
+    ctx.globalAlpha=1;
+    ctx.lineWidth=3;
+    ctx.strokeStyle=color;
+    ctx.fillStyle="rgba(255,100,22,.19)";
+    ring(x,y,radius);
+    ctx.fill();
+    ctx.setLineDash([8,6]);
+    ring(x,y,radius-8);
+    ctx.setLineDash([]);
+    ctx.strokeStyle="#fff6dc";
+    ring(x,y,12);
+    ctx.beginPath();
+    ctx.moveTo(x-24,y);ctx.lineTo(x+24,y);
+    ctx.moveTo(x,y-24);ctx.lineTo(x,y+24);ctx.stroke();
   }
   ctx.restore();
 }

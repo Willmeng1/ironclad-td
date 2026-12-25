@@ -127,8 +127,9 @@ export function createSimulation(stageId, options = {}) {
     if(tower.stun>0)return;
     if (tower.kind === "support") return;
     if ((tower.kind === "income" || tower.kind === "summon") && (!state.runningWave || state.wave < 1)) return;
-    tower.cooldown -= dt;
-    const stats = rules.boostedStats(statsFor(tower),state.commands);
+    tower.cooldown -= dt * rules.weaponRate(tower,state.commands);
+    const baseStats = statsFor(tower);
+    const stats = tower.id==="orbital" ? rules.boostedStats(baseStats,state.commands,tower) : baseStats;
     if (tower.kind === "summon" && tower.cooldown <= 0) {
       const existing = state.soldiers.filter((soldier) => soldier.owner === tower).length;
       const pathIndex = (tower.spawnPathIndex || 0) % level.paths.length;
@@ -167,7 +168,7 @@ export function createSimulation(stageId, options = {}) {
 
   function updateSoldiers(dt) {
     for (const soldier of state.soldiers) {
-      soldier.cooldown -= dt;
+      soldier.cooldown -= dt * (1+state.commands.haste/100);
       const collision = state.mobs.filter((mob) => mob.hp > 0).map((mob) => {
         const screenDistance = Math.hypot(mob.x - soldier.x, mob.y - soldier.y);
         let distance = Infinity;
@@ -215,14 +216,16 @@ export function createSimulation(stageId, options = {}) {
     const ready = state.spawns.filter((item) => item.t <= 0);
     state.spawns = state.spawns.filter((item) => item.t > 0);
     ready.forEach(spawn);
-    if(state.runningWave)rules.tickCommands(state.commands,dt);
     rules.tickBoss(state,dt,spawn);
     for (const mob of state.mobs) {
+      if(mob.hp<=0)continue;
       mob.prevX = mob.x; mob.prevY = mob.y; mob.prevProgress = progressOf(mob);
       if (mob.dot > 0) { rules.damageMob(mob, Math.min(mob.dot * dt, mob.hp), mob.dotOwnerId, state.stats, mob.dotSource); mob.dot = Math.max(0, mob.dot - 14 * dt); }
+      if(mob.hp<=0)continue;
       mob.slowTimer -= dt;
       for (const key of ["poisonTimer", "burnTimer", "shockTimer", "voidTimer"]) mob[key] = Math.max(0, (mob[key] || 0) - dt);
       rules.moveMob(mob, pathFor(mob), mob.speed * (1-state.commands.slow/100) * (mob.slowTimer > 0 ? mob.slowFactor : 1) * dt);
+      rules.shieldGate(mob,state.commands);
       mob.progress = rules.calculateMobPathProgress(mob, pathFor(mob));
     }
     const escaped = state.mobs.filter((mob) => mob.escaped);
@@ -230,7 +233,7 @@ export function createSimulation(stageId, options = {}) {
       if (escaped.some((mob) => mob.boss)) state.baseHp = 0;
       else {
         const damage = escaped.reduce((sum, mob) => sum + Math.max(1, Math.ceil(mob.baseDamage * (mob.maxHp ? Math.max(0, Math.min(1, mob.hp / mob.maxHp)) : 1))), 0);
-        state.baseHp = Math.max(0, state.baseHp - damage);
+        if(!state.commands.shield)state.baseHp = Math.max(0, state.baseHp - damage);
       }
       state.mobs = state.mobs.filter((mob) => !mob.escaped);
       if (state.baseHp <= 0) { state.ended = true; emit("result", { result: "lost" }); return; }
@@ -246,6 +249,7 @@ export function createSimulation(stageId, options = {}) {
     });
     impacts.forEach((shot) => { if (state.mobs.includes(shot.impactTarget) && shot.impactTarget.hp > 0) applyDamage(shot.impactTower, shot.impactTarget, shot.impactStats); });
     if (state.shots.length > MAX_ACTIVE_SHOTS) state.shots.splice(0, state.shots.length - MAX_ACTIVE_SHOTS);
+    if(state.runningWave)rules.tickCommands(state.commands,dt);
     const dead = state.mobs.filter((mob) => mob.hp <= 0);
     if (dead.length) {
       state.kills += dead.length;

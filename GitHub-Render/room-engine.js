@@ -17,7 +17,7 @@ export function installMultiplayer(io, rooms) {
     towerLevels: Object.fromEntries(Object.entries(profile.towerLevels || {}).filter(([id]) => TOWER_IDS.has(id)).map(([id, level]) => [id, Math.max(1, Math.min(10, Math.floor(Number(level) || 1)))])),
   });
   function snapshot(room) {
-    return { voteMs: Math.max(0,(room.deadline||0)-Date.now()), voting: Boolean(room.voting), code: room.code, hostId: room.hostId, maxStage: Math.min(...[...room.players.values()].map((player) => player.highestStage)), players: [...room.players.values()].map(({ reconnectToken, timer, coins, towerLevels, ...player }) => player) };
+    return { endless:room.endless, voteMs: Math.max(0,(room.deadline||0)-Date.now()), voting: Boolean(room.voting), code: room.code, hostId: room.hostId, maxStage: Math.min(...[...room.players.values()].map((player) => player.highestStage)), players: [...room.players.values()].map(({ reconnectToken, timer, coins, towerLevels, ...player }) => player) };
   }
   function currentRoom(socket) { return rooms.get(socket.data.roomCode); }
   function sendRoom(room) { io.to(room.code).emit("room:update", snapshot(room)); }
@@ -50,10 +50,14 @@ export function installMultiplayer(io, rooms) {
       const highest = Math.max(0,...tally.values());
       const winners = !highest ? Array.from({length:snapshot(room).maxStage},(_,i)=>i+1) : [...tally.keys()].filter(id => tally.get(id) === highest);
       const pick = winners[crypto.randomInt(winners.length)];
-      const endless=pick===16, stageId=endless?1:pick, week=Math.floor((Date.now()+259200000)/604800000);
+      startMatch(room,pick,highest,winners.length>1);
+  }
+
+  function startMatch(room,stageId,voteCount=0,tie=false) {
+      const endless=room.endless, week=Math.floor((Date.now()+259200000)/604800000);
       resetReady(room);
       sendRoom(room);
-      room.game = { endless, week, stageId, voteCount: highest, tie: winners.length > 1, simOwnerId: "server", towers: [], wave: 0, waveRunning: false, pendingWaveAt: 0, lastSnapshot: null };
+      room.game = { endless, week, stageId, voteCount, tie, simOwnerId: "server", towers: [], wave: 0, waveRunning: false, pendingWaveAt: 0, lastSnapshot: null };
       const events = [];
       const simulation = createSimulation(stageId, {
         endless, week, playerCount: room.players.size,
@@ -78,7 +82,9 @@ export function installMultiplayer(io, rooms) {
       if (currentRoom(socket)) return socket.emit("room:error", "Leave your current room first.");
       let code; do { code = crypto.randomBytes(4).toString("hex").slice(0, 5).toUpperCase(); } while (rooms.has(code));
       const player = profileFor(socket, profile);
-      const room = { code, hostId: socket.id, players: new Map([[socket.id, player]]), game: null };
+      const endless=profile.endless===true;
+      if(endless && player.highestStage<4)return socket.emit("room:error","Clear Stage 3 to unlock Endless.");
+      const room = { code, endless, hostId: socket.id, players: new Map([[socket.id, player]]), game: null };
       player.slot = 1;
       rooms.set(code, room); socket.join(code); socket.data.roomCode = code;
       socket.emit("room:created", snapshot(room), player.reconnectToken);
@@ -88,9 +94,12 @@ export function installMultiplayer(io, rooms) {
       if (currentRoom(socket)) return socket.emit("room:error", "Leave your current room first.");
       const room = rooms.get(String(profile.code || "").toUpperCase());
       if (!room) return socket.emit("room:error", "Room not found.");
+      if(room.endless !== (profile.endless===true))return socket.emit("room:error",
+        room.endless ? "Open Endless to join this room." : "Open Multiplayer to join this campaign room.");
       if (room.game || room.voting) return socket.emit("room:error", "Voting or play has already started.");
       if (room.players.size >= 4) return socket.emit("room:error", "This room is full.");
       const player = profileFor(socket, profile);
+      if(room.endless && player.highestStage<4)return socket.emit("room:error","Clear Stage 3 to unlock Endless.");
       player.slot = [1,2,3,4].find(n => ![...room.players.values()].some(p => p.slot === n));
       room.players.set(socket.id, player); socket.join(room.code); socket.data.roomCode = room.code;
       socket.emit("room:joined", snapshot(room), player.reconnectToken); sendRoom(room);
@@ -117,15 +126,19 @@ export function installMultiplayer(io, rooms) {
     });
     socket.on("room:ready", () => {
       const room = currentRoom(socket);
-      if (!room || room.game || room.voting || room.players.size < 2) return;
+      if (!room || room.game || room.voting || (!room.endless && room.players.size < 2)) return;
       const player = room.players.get(socket.id);
       player.ready = !player.ready;
-      if ([...room.players.values()].every(p => p.connected && p.ready)) { room.voting = true; room.deadline = Date.now()+20000; }
+      if ([...room.players.values()].every(p => p.connected && p.ready)) {
+        if(room.endless)return startMatch(room,1);
+        room.voting = true;
+        room.deadline = Date.now()+20000;
+      }
       sendRoom(room);
     });
     socket.on("room:vote", ({ stageId } = {}) => {
       const room = currentRoom(socket);
-      if (!room?.voting || room.game || !Number.isInteger(stageId) || stageId < 1 || (stageId > snapshot(room).maxStage && !(stageId===16 && snapshot(room).maxStage>=4))) return;
+      if (!room?.voting || room.game || !Number.isInteger(stageId) || stageId < 1 || stageId > snapshot(room).maxStage) return;
       room.players.get(socket.id).vote = stageId;
       finishVote(room);
     });

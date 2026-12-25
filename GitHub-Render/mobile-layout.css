@@ -222,3 +222,36 @@ body.mobile-layout[data-device="phone"] #app #missionBoard { grid-template-colum
 body.mobile-layout[data-device="phone"] #app #missionBoard article { gap:6px; padding:7px }
 body.mobile-layout[data-device="phone"] #app #missionBoard button { padding:5px; font-size:10px }
 body.mobile-layout[data-device="phone"] #app #settingsModal .settings-row { gap:10px }
+
+/* Leave room for long target names and keep the two prices/stats distinct. */
+body.mobile-layout[data-device="phone"] #app #game #priority select {
+  flex-basis: 92px;
+  padding-inline: 4px;
+}
+body.mobile-layout[data-device="phone"] #app #game .upgrade-grid {
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 6px;
+}
+body.mobile-layout[data-device="phone"] #app #game .upgrade-grid span {
+  grid-column: 1 / -1;
+  margin-top: 3px;
+  color: #b5c8d7;
+}
+body.mobile-layout[data-device="phone"] #app #game .upgrade-grid b {
+  text-align: left;
+}
+body.mobile-layout[data-device="phone"] #app #game .upgrade-grid .after::before {
+  content: "› ";
+  color: #a7c2cf;
+}
+
+/* Phone touch targets only. Keep widths unchanged on narrow battlefields. */
+body.mobile-layout[data-device="phone"] #app #game .gamebar button,
+body.mobile-layout[data-device="phone"] #app #game #forecast button,
+body.mobile-layout[data-device="phone"] #app #inventoryModal .tower-actions button {
+  min-height: 34px;
+}
+body.mobile-layout[data-device="phone"] #app #game .game-tools > button,
+body.mobile-layout[data-device="phone"] #app #home .side-button {
+  min-height: 36px;
+}
