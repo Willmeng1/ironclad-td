@@ -2770,6 +2770,9 @@ body[data-device] #app #mobIndexModal .mob-resistances {
 #forecast { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:6px }
 #forecast button,#priority select,#coach button { background:#192e3a; border:1px solid #466675; color:#c0e7fa; border-radius:7px; padding:6px; min-height:31px; font-size:clamp(11px,1.8vh,15px); box-shadow:none }
 #forecast button { flex:1 0 auto }
+#forecast #autoWave { min-width:0; flex:1 1 0; overflow-wrap:anywhere; line-height:1.14 }
+#forecast #autoWave .button-label { white-space:pre-line; text-wrap:balance }
+body.mobile-layout #app #game #forecast #autoWave { padding-inline:1px }
 #forecast #scout { color:#ffd376 }
 #forecast #scout.boss { color:#ff9886; border-color:#cf6151 }
 #forecast button[aria-pressed=true],#app .voted { background:#165045; border-color:#5adcbd; color:#caffee }

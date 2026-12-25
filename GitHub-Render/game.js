@@ -1418,7 +1418,8 @@ async function accountRequest(path, options = {}) {
   const { status, data } = await window.Capacitor.nativePromise("CapacitorHttp", "request", {
     url, method: options.method || "GET", headers: options.headers || {},
     ...(options.body ? { data: JSON.parse(options.body) } : {}),
-    responseType: "json", connectTimeout: 60000, readTimeout: 60000,
+    responseType: "json", connectTimeout: path === "/api/auth/logout" ? 4000 : 60000,
+    readTimeout: path === "/api/auth/logout" ? 4000 : 60000,
   });
   return new Response(JSON.stringify(data), { status });
 }
@@ -1562,7 +1563,18 @@ async function logout() {
   try {
     clearTimeout(accountSaveTimer);
     clearInterval(accountHeartbeatTimer);
-    if (state.authToken) await syncAccountSave();
+    let confirmed = true;
+    if (state.authToken && !state.isGuest) {
+      await syncAccountSave();
+      clearTimeout(accountSaveTimer);
+      cloud = null;
+      try {
+        const response = await accountRequest("/api/auth/logout", {
+          method: "POST", headers: authHeaders(), signal: globalThis.AbortSignal?.timeout?.(4000)
+        });
+        confirmed = response.ok && (await response.json()).signedOut === true;
+      } catch { confirmed = false; }
+    }
     cloud = null;
     if (multiplayer.room || multiplayer.active) leaveMultiplayerRoom();
     stopDailyCountdown();
@@ -1576,6 +1588,11 @@ async function logout() {
     document.querySelectorAll(".modal.open, .result-modal.open").forEach(closeModal);
     sound.supportHum(false, false);
     showAuthGate();
+    if (!confirmed) {
+      const notice = ui("accountNotice");
+      notice.textContent = "Signed out on this device. Could not confirm sign-out with the server.";
+      notice.hidden = false;
+    }
   } finally {
     els.logoutButton.disabled = false;
   }
@@ -9458,6 +9475,7 @@ ui("deleteForm").onsubmit = async event => {
       return;
     }
     deleted = true;
+    state.authToken = null; // Deletion already revoked every session.
     const outbox = cloud.key;
     cloud = null; // Never flush a stale save after the server has removed the account.
     clearTimeout(accountSaveTimer);
@@ -9548,7 +9566,7 @@ function resumeRun(data) {
   scheduleAutoWave();
   renderBattleLoadout();
   updateHud();
-  toast(autoDelay ? "Checkpoint restored · Auto on" : "Checkpoint restored · Start the next wave when ready");
+  toast(autoDelay ? "Checkpoint restored · Waves start automatically" : "Checkpoint restored · Start the next wave when ready");
 }
 function checkpointKey(endless) {
   return profileKey(endless?"endless-checkpoint":"checkpoint");
@@ -9588,7 +9606,7 @@ function preferences() {
   ui("lowFx").querySelector("b").textContent = reducedFx ? "On" : "Off";
   ui("lowFx").classList.toggle("on", reducedFx);
   ui("autoWave").setAttribute("aria-pressed", String(autoWave));
-  setButtonLabel(ui("autoWave"), autoWave ? "Auto on" : "Auto off");
+  setButtonLabel(ui("autoWave"), autoWaveLabel());
 }
 ui("lowFx").onclick = () => {
   reducedFx = !reducedFx;
@@ -9675,6 +9693,10 @@ function teamKey() {
   key.hidden = !multiplayer.active;
   key.replaceChildren(...(multiplayer.room?.players || []).map(playerTag));
 }
+function autoWaveLabel() {
+  const status = !autoWave ? "Off" : autoDelay && state.selectedTowerType ? "Held" : "On";
+  return "Auto-start waves\n" + status;
+}
 function battleControls() {
   const busy = state.runningWave || state.pendingWaveStart || state.awaitingRemoteWave;
   const next = state.wave + 1, boss = campaign.bossWave(state.currentLevel,next);
@@ -9687,7 +9709,7 @@ function battleControls() {
     const players = multiplayer.room?.players || [];
     setButtonLabel(els.startWave, busy ? "In battle" : players.length === 1 ? "Start Wave" : `${myPlayer()?.ready ? "Unready" : "Ready"} ${players.filter(p=>p.ready).length}/${players.length}`);
   } else {
-    setButtonLabel(ui("autoWave"), !autoWave ? "Auto off" : autoDelay && state.selectedTowerType ? "Auto held" : "Auto on");
+    setButtonLabel(ui("autoWave"), autoWaveLabel());
     setButtonLabel(els.startWave, busy ? "In battle" : autoDelay && !state.selectedTowerType ? "Start · " + Math.ceil(autoDelay) : boss ? "Boss wave" : "Start Wave");
   }
   coachStep();

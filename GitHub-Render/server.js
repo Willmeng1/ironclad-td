@@ -38,12 +38,18 @@ async function connectAccounts() {
   }
 }
 connectAccounts();
+const sessions = new Map();
+const sessionToken = req => (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+// Revocation only needs the session map, even while storage reconnects.
+app.post("/api/auth/logout", (req, res) => {
+  sessions.delete(sessionToken(req));
+  res.set("Cache-Control", "no-store").json({ signedOut: true });
+});
 app.use("/api/auth", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (accounts) return next();
   res.status(503).json({ error: "Account service reconnecting. Try again shortly or play as guest." });
 });
-const sessions = new Map();
 const rooms = new Map();
 app.use(express.json({ limit: "1mb" }));
 app.get("/privacy", (_req, res) => {
@@ -63,7 +69,7 @@ function signedIn(key, user) {
   sessions.set(token, { key, salt: user.credential.salt });
   return { username: user.save.username, profileId: user.credential.id, token, saveData: user.save };
 }
-const sessionFor = req => sessions.get((req.headers.authorization || "").replace(/^Bearer\s+/i, ""));
+const sessionFor = req => sessions.get(sessionToken(req));
 
 app.post("/api/auth/signup", async (req, res) => {
   const username = String(req.body?.username || "").trim(); const password = String(req.body?.password || "");

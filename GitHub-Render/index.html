@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironclad TD</title>
-    <link rel="stylesheet" href="./styles.css?v=84" />
+    <link rel="stylesheet" href="./styles.css?v=85" />
     <link rel="stylesheet" href="./mobile-layout.css?v=13" />
   </head>
   <body>
@@ -361,7 +361,7 @@
             <div class="toolScroll">
             <section id="forecast">
               <button id="scout" aria-label="Preview next wave"></button>
-              <button id="autoWave" aria-pressed="false">Auto off</button>
+              <button id="autoWave" aria-pressed="false">Auto-start waves&#10;Off</button>
             </section>
             <small id="battleSync" role="status" hidden></small>
             <div id="teamKey" hidden></div>
@@ -507,7 +507,7 @@
       (() => {
         const loadGame = () => {
           const script = document.createElement("script");
-          script.src = "./game.js?v=111";
+          script.src = "./game.js?v=113";
           document.body.appendChild(script);
         };
         if (location.protocol === "http:" || location.protocol === "https:") {
