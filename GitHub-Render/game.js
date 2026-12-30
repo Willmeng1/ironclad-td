@@ -1421,7 +1421,7 @@ async function accountRequest(path, options = {}) {
     responseType: "json", connectTimeout: path === "/api/auth/logout" ? 4000 : 60000,
     readTimeout: path === "/api/auth/logout" ? 4000 : 60000,
   });
-  return new Response(JSON.stringify(data), { status });
+  return new Response(typeof data === "string" ? data : JSON.stringify(data), { status });
 }
 
 function authHeaders() {
@@ -1600,6 +1600,7 @@ async function logout() {
 
 async function submitAuth(event) {
   event.preventDefault();
+  if (els.submitAuth.disabled) return;
   const username = els.authUsername.value.trim();
   const password = els.authPassword.value;
   if (!username || !password) {
@@ -1608,6 +1609,8 @@ async function submitAuth(event) {
   }
   els.submitAuth.disabled = true;
   showAuthStatus(authMode === "signup" ? "Creating account..." : "Logging in...");
+  let received = false;
+  let accepted = false;
   try {
     const response = await accountRequest(`/api/auth/${authMode}`, {
       method: "POST",
@@ -1617,16 +1620,22 @@ async function submitAuth(event) {
         password,
       }),
     });
+    received = true;
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      showAuthStatus(data.error || "Account request failed.", "error");
+      showAuthStatus(data?.error || "Account request failed (HTTP " + response.status + ").", "error");
       return;
     }
     if (!data.token || !data.username || !data.saveData) throw new Error("Invalid login response");
+    accepted = true;
     showAuthStatus("Success", "success");
     showHomeAfterAuth(data.username, data.token, data.saveData, data.profileId);
   } catch {
-    showAuthStatus("Cannot reach the account server. Check your connection and try again.", "error");
+    const message = accepted ? "Signed in, but your save could not open. Restart the game without deleting it."
+      : received ? "Unexpected account response. Try again shortly."
+      : "Cannot reach the account server. Check your connection and try again.";
+    showAuthStatus(message, "error");
+    if (accepted) toast(message);
   } finally {
     els.submitAuth.disabled = false;
   }
@@ -4871,7 +4880,7 @@ function railPierceHits(tower, target, stats) {
 function draw() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
-  if (!reducedFx && state.shakeT > 0 && state.shakePower) {
+  if (!(isTouchDevice && state.selectedTowerType) && !reducedFx && state.shakeT > 0 && state.shakePower) {
     const k = state.shakeT / (state.shakeDur || 1);
     ctx.translate((Math.random() - 0.5) * 2 * state.shakePower * k, (Math.random() - 0.5) * 2 * state.shakePower * k);
   }
@@ -5091,6 +5100,18 @@ function drawPlacementPreview() {
   ctx.globalAlpha = placeable ? 0.65 : 0.5;
   drawTower(previewTower, { ghost: true, blocked: !placeable });
   ctx.restore();
+  if (isTouchDevice) {
+    // The artwork extends upward from the ground. Mark the actual range centre.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(previewTower.x, previewTower.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = placeable ? "#72ffe0" : ringColor;
+    ctx.strokeStyle = "#102332";
+    ctx.lineWidth = 2;
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawSelectedRange() {
@@ -8552,12 +8573,16 @@ function drawImpactRing(x, y, radius, color) {
   ctx.restore();
 }
 
-function placeOrSelect(clientX, clientY, confirmed = false) {
-  if (state.screen !== "game" || state.levelEnded || pausedSolo) return;
-  cancelPlan();
+function mapPoint(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
-  const x = ((clientX - rect.left) / rect.width) * canvas.width;
-  const y = ((clientY - rect.top) / rect.height) * canvas.height;
+  return { x: (clientX - rect.left) / rect.width * canvas.width,
+           y: (clientY - rect.top) / rect.height * canvas.height };
+}
+
+function placeOrSelect({x,y}, confirmed = false) {
+  if (state.screen !== "game" || state.levelEnded || pausedSolo) return;
+  if (!(x >= 0 && x <= canvas.width && y >= 0 && y <= canvas.height)) return;
+  cancelPlan();
   if (isPointOnCodeNote(x, y)) {
     resetSellConfirmation();
     state.selectedPlaced = null;
@@ -8611,7 +8636,10 @@ function placeOrSelect(clientX, clientY, confirmed = false) {
   const placement = placementStatus(x, y);
   if (isTouchDevice && !confirmed) {
     planned = { x, y, ok: placement.ok };
-    updatePlacementPreview(clientX, clientY);
+    state.previewX = x;
+    state.previewY = y;
+    state.previewPlaceable = placement.ok;
+    state.previewPlaceKey = "";
     const tray = ui("buildTray");
     tray.hidden = false;
     tray.classList.toggle("above", y > canvas.height * .68 && !coaching);
@@ -8649,9 +8677,7 @@ function updatePlacementPreview(clientX, clientY) {
     state.previewPlaceKey = "";
     return;
   }
-  const rect = canvas.getBoundingClientRect();
-  const nextX = ((clientX - rect.left) / rect.width) * canvas.width;
-  const nextY = ((clientY - rect.top) / rect.height) * canvas.height;
+  const {x:nextX,y:nextY} = mapPoint(clientX,clientY);
   const key = `${state.selectedTowerType}:${nextX}:${nextY}:${state.placed.length}`;
   state.previewX = nextX;
   state.previewY = nextY;
@@ -9211,10 +9237,7 @@ els.showLogin.onclick = () => openAuth("login");
 els.showSignup.onclick = () => openAuth("signup");
 els.playAsGuest.onclick = playAsGuest;
 els.closeAuth.onclick = () => closeModal(els.authModal);
-els.submitAuth.addEventListener("click", submitAuth);
-els.authPassword.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") submitAuth(event);
-});
+els.submitAuth.form.addEventListener("submit", submitAuth);
 els.authModal.addEventListener("click", (event) => {
   if (event.target === els.authModal) closeModal(els.authModal);
 });
@@ -9270,8 +9293,7 @@ els.dailyRewardsModal.addEventListener("click", (event) => {
 });
 els.upgradeTower.onclick = upgradeSelected;
 els.sellTower.onclick = sellSelected;
-// A short tap keeps the normal click action. Holding only inspects, even
-// when WebKit synthesizes a mouse click after the finger lifts.
+// Touch placement uses the map point directly. Ignore WebKit’s subsequent click.
 let touchPreview = null;
 let suppressTouchClickUntil = 0;
 
@@ -9311,6 +9333,7 @@ canvas.addEventListener("pointerdown", event => {
   canvas.setPointerCapture(event.pointerId);
   const finger = touchPreview = {
     id: event.pointerId, x: event.clientX, y: event.clientY, held: false,
+    tower: state.selectedTowerType, start: mapPoint(event.clientX,event.clientY),
   };
   // Remember the enemy under the finger before it moves away.
   if (!state.selectedTowerType) {
@@ -9332,7 +9355,11 @@ canvas.addEventListener("pointermove", event => {
   }
   const finger = touchPreview;
   if (!finger || event.pointerId !== finger.id) return;
-  if (Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < 4) return;
+  if (!finger.held && Math.hypot(event.clientX - finger.x, event.clientY - finger.y) < 4) return;
+  if (finger.tower && !finger.held) {
+    clearTimeout(finger.timer);
+    finger.held = true;
+  }
   finger.x = event.clientX;
   finger.y = event.clientY;
   finger.mob = null;
@@ -9348,6 +9375,16 @@ function finishTouchPreview(event) {
     return;
   }
   if (touchPreview?.id !== event.pointerId) return;
+  const finger = touchPreview;
+  if (finger.tower && isTouchDevice) {
+    suppressTouchClickUntil = performance.now() + 800;
+    // Keep the last visible preview, even if the finger drifts on lift.
+    const point = finger.held ? {x:state.previewX,y:state.previewY} : finger.start;
+    clearTouchPreview();
+    if (event.type === "pointerup" && state.selectedTowerType === finger.tower &&
+        Number.isFinite(point.x) && Number.isFinite(point.y)) placeOrSelect(point);
+    return;
+  }
   if (touchPreview.held || event.type !== "pointerup") suppressTouchClickUntil = performance.now() + 800;
   clearTouchPreview();
 }
@@ -9355,7 +9392,7 @@ canvas.addEventListener("pointerup", finishTouchPreview);
 canvas.addEventListener("pointercancel", finishTouchPreview);
 canvas.addEventListener("lostpointercapture", finishTouchPreview);
 canvas.addEventListener("click", event => {
-  if (!strikeAim && performance.now() >= suppressTouchClickUntil) placeOrSelect(event.clientX, event.clientY);
+  if (!strikeAim && performance.now() >= suppressTouchClickUntil) placeOrSelect(mapPoint(event.clientX, event.clientY));
 });
 canvas.addEventListener("mousemove", event => {
   if (strikeAim || planned || touchPreview || performance.now() < suppressTouchClickUntil || event.sourceCapabilities?.firesTouchEvents) return;
@@ -9741,10 +9778,7 @@ ui("cancelBuild").onclick = () => {
 };
 ui("confirmBuild").onclick = () => {
   if (!planned) return;
-  const {x,y} = planned;
-  cancelPlan();
-  const rect = canvas.getBoundingClientRect();
-  placeOrSelect(rect.left + x * rect.width/canvas.width, rect.top + y * rect.height/canvas.height, true);
+  if (planned.ok) placeOrSelect(planned, true);
 };
 function battleReport() {
   const stats = state.stats;

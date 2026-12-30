@@ -33,11 +33,11 @@
             <div class="auth-body">
               <label>
                 <span>Username:</span>
-                <input id="authUsername" autocomplete="username" maxlength="18" />
+                <input id="authUsername" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username" maxlength="18" />
               </label>
               <label>
                 <span>Password:</span>
-                <input id="authPassword" autocomplete="current-password" type="password" />
+                <input id="authPassword" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" type="password" />
               </label>
               <a class="policy-link" href="./privacy.html" data-policy>Privacy Policy</a>
               <button id="submitAuth" class="primary" type="submit">Login</button>
@@ -507,7 +507,7 @@
       (() => {
         const loadGame = () => {
           const script = document.createElement("script");
-          script.src = "./game.js?v=113";
+          script.src = "./game.js?v=115";
           document.body.appendChild(script);
         };
         if (location.protocol === "http:" || location.protocol === "https:") {
